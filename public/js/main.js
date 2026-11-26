@@ -1253,9 +1253,11 @@ function bindHud() {
   $('#chatInput')?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
+      e.stopPropagation();
       sendChat();
     } else if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       closeChat();
     }
   });
