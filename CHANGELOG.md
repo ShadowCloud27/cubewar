@@ -3,6 +3,45 @@
 Tüm önemli değişiklikler burada. Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/),
 sürümleme: [SemVer](https://semver.org/lang/tr/).
 
+## [1.6.0] — 2026-11-26
+
+### Eklenenler
+- **Modlar artık gerçek kurallarla çalışıyor.** Lobi seçici (K/S/T/B) sunucuya
+  bağlandı; host modu değiştirince oda herkese yayınlanıyor, host olmayan
+  değiştiremiyor.
+  - **Klasik:** yeniden doğma açık, 5 dk.
+  - **Survival:** yeniden doğma yok; ölen tur boyunca izler, son kalan kazanır.
+  - **Takım (A/B):** oyuncular sırayla A/B'ye dağıtılır, dost ateşi kapalı
+    (aynı takıma hasar 0), takım skoru `teamScore` ile tutulur, 30 kill'de tur
+    biter, skor tablosunda takım rozeti + A—B skoru.
+  - **Battle Royale:** yeniden doğma yok + **daralan güvenli alan**. Alan
+    dışında saniyede 9 hasar; HUD'da "ALAN DIŞINDA — HASAR!" uyarısı ve
+    haritada kırmızı halka.
+- **Ganimet düşürme:** Ölen oyuncunun çantasındaki küpler (en fazla 60) ölüm
+  yerine saçılır (`cubeDrop`). Yerdeki küplerin üzerinden geçen oyuncu otomatik
+  toplar — istemci `collect` mesajını gönderir, sunucu 4 birim içinde kabul eder.
+  Düşen küpler yeniden doğmaz (sınırsız kaynak olmaz).
+- **Sohbet ve hızlı emot:** HUD'da 💬 butonu + Enter/T kısayolu; mobilde açılır
+  giriş alanı ve GG / 👋 / ✔ hızlı emot butonları (`say` / `emote`).
+- **Ping göstergesi gerçek:** istemci 2 saniyede bir `ping` atar, sunucu t0'ı
+  geri yollar; FPS çipinde gerçek RTT görünür.
+- **HUD mod/takım etiketleri** (`modeChip`, `teamChip`) ve skor tablosunda
+  takım kolonu.
+- `endRound` artık `winner` (takım harfi veya oyuncu adı), `mode` ve
+  `teamScore` yayınlıyor; tur sonu ekranı takım skorunu ve kazananı gösteriyor.
+
+### Doğrulanan
+- `npm test` → **16/16**.
+- `CW_WS_URL=ws://127.0.0.1:3000/ws node test/smoke.mjs` → **40/40**
+  (mod seçimi, host yetkisi, takım ataması A/B, takım skoru, respawn kuralları,
+  BR alanı + alan dışı hasar + alan dışı ölüm, ganimet dökülmesi ve toplanması
+  dahil).
+- `node --check` → `server/index.js`, `public/js/main.js`, `public/js/world.js`.
+
+### Notlar
+- Tarayıcıda görsel doğrulama bu sürümde yapılmadı; HUD/sohbet/alan halkası
+  DOM + WebGL katmanında kod incelemesiyle bırakıldı.
+
 ## [1.5.0] — 2026-11-26
 
 ### Eklenenler

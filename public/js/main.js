@@ -12,6 +12,13 @@ const COLOR_CHOICES = [
   '#f5f7ff', '#1b2438', '#ff3b3b', '#00e5a0', '#ff9ff3', '#8b5a2b'
 ];
 
+const MODE_NAMES = {
+  classic: 'KLASİK',
+  survival: 'SURVIVAL',
+  team: 'TAKIM',
+  battleroyale: 'BATTLE ROYALE'
+};
+
 const DEFAULT_SETTINGS = {
   quality: 'medium',
   colorblind: false,
@@ -254,14 +261,17 @@ function renderLobby(room) {
     startBtn.disabled = !isHost;
     startBtn.textContent = isHost ? (room.players.length > 1 ? 'SAVAŞI BAŞLAT' : 'BOTSUZ BAŞLAT (tek başına)') : 'HOST BEKLENİYOR';
   }
+  const modeId = room.mode?.id || 'classic';
+  const modeLabel = MODE_NAMES[modeId] || 'KLASİK';
   const note = $('#lobbyNote');
   if (note) {
     note.textContent = isHost
-      ? 'Hazırsan başlat. Küp kaz, yaz, dönüştür.'
-      : 'Host haritayı seçip savaşı başlatacak';
+      ? `${modeLabel} · ${room.mode?.description || 'Hazırsan başlat. Küp kaz, yaz, dönüştür.'}`
+      : `Host haritayı ve modu seçecek · şu an ${modeLabel}`;
   }
   for (const b of $$('#lobbyModeSelector .mode-btn')) {
-    b.classList.toggle('active', b.dataset.mode === (room.mode && room.mode.id));
+    b.classList.toggle('active', b.dataset.mode === modeId);
+    b.disabled = !isHost;
   }
 }
 
@@ -325,6 +335,28 @@ function updateHud() {
   const score = $('#scoreLine');
   if (score && me) score.textContent = `K ${me.kills || 0} · Ö ${me.deaths || 0}`;
 
+  // mod / takım / güvenli alan etiketleri
+  const modeChip = $('#modeChip');
+  if (modeChip) modeChip.textContent = MODE_NAMES[st?.modeId] || 'KLASİK';
+  const teamChip = $('#teamChip');
+  if (teamChip) {
+    const team = me?.team || null;
+    teamChip.classList.toggle('hidden', !team);
+    if (team) {
+      teamChip.textContent = 'TAKIM ' + team;
+      teamChip.classList.toggle('b', team === 'B');
+    }
+  }
+  const zoneWarn = $('#zoneWarn');
+  if (zoneWarn) {
+    let outside = false;
+    if (st?.zone && me) {
+      const d = Math.hypot(me.pos[0] - st.zone.x, me.pos[2] - st.zone.z);
+      outside = !!me.alive && d > st.zone.r;
+    }
+    zoneWarn.classList.toggle('hidden', !outside);
+  }
+
   // envanter
   const inv = $('#inv');
   if (inv && me) {
@@ -352,19 +384,22 @@ function updateHud() {
 function renderScoreboard(st) {
   const body = $('#scoreboard .sb-body');
   if (!body) return;
+  const teamLine = st.teamScore && (st.modeId === 'team')
+    ? `<div class="sb-teams">A ${st.teamScore.A || 0} — ${st.teamScore.B || 0} B</div>`
+    : '';
   const rows = [...st.players]
     .sort((a, b) => (b.kills || 0) - (a.kills || 0) || (b.cubes || 0) - (a.cubes || 0))
     .map(
       (p, i) => `<div class="sb-row${p.id === app.myId ? ' me' : ''}">
         <b>${i + 1}</b>
         <i style="background:${escapeHtml(p.color)}"></i>
-        <span>${escapeHtml(p.name)}</span>
+        <span>${escapeHtml(p.name)}${p.team ? ` <em class="sb-team">${escapeHtml(p.team)}</em>` : ''}</span>
         <em>${p.kills || 0}K</em>
         <em>${p.deaths || 0}Ö</em>
         <em>${p.cubes || 0}◆</em>
       </div>`
     );
-  body.innerHTML = rows.join('');
+  body.innerHTML = teamLine + rows.join('');
 }
 
 function toggleScoreboard(on = !app.scoreOpen) {
@@ -669,6 +704,11 @@ function bindKeys() {
       return;
     }
 
+    if (e.code === 'Enter' || e.code === 'KeyT') {
+      e.preventDefault();
+      openChat();
+      return;
+    }
     if (e.code === 'KeyE') {
       e.preventDefault();
       beginMining();
@@ -840,8 +880,12 @@ function onEvent(ev) {
       break;
     case 'death':
       if (ev.id === app.myId) {
-        showOverlay(`<h2>DEVRİLDİN</h2><p class="ov-sub">3 saniye içinde yeniden doğarsın</p>`);
-        setTimeout(hideOverlay, 2600);
+        if (app.state?.respawn === false) {
+          showOverlay(`<h2>ELENDİN</h2><p class="ov-sub">Bu modda yeniden doğma yok — tur bitene kadar izliyorsun.</p>`);
+        } else {
+          showOverlay(`<h2>DEVRİLDİN</h2><p class="ov-sub">3 saniye içinde yeniden doğarsın</p>`);
+          setTimeout(hideOverlay, 2600);
+        }
       }
       break;
     case 'respawn':
@@ -952,7 +996,16 @@ function bindNet() {
 
   net.on('state', (msg) => {
     app.state = msg;
+    if (msg.zone) world?.setZone(msg.zone.x, msg.zone.z, msg.zone.r);
+    else world?.hideZone();
     updateHud();
+  });
+
+  net.on('cubeDrop', (msg) => {
+    const list = msg.cubes || [];
+    world?.addCubes(list);
+    const total = list.reduce((sum, c) => sum + (c.amount || 0), 0);
+    if (total > 0) addFeed(`<span class="mk">◆</span> ${total} küp yere döküldü — üzerinden geç`);
   });
 
   net.on('event', onEvent);
@@ -981,11 +1034,18 @@ function bindNet() {
   net.on('roundEnd', (msg) => {
     const rows = (msg.results || [])
       .map(
-        (r, i) => `<div class="ov-row"><b>${i + 1}</b><span>${escapeHtml(r.name)}</span><em>${r.kills}K</em><em>${r.deaths}Ö</em><em>${r.cubes}◆</em></div>`
+        (r, i) => `<div class="ov-row"><b>${i + 1}</b><span>${escapeHtml(r.name)}${r.team ? ` <em class="sb-team">${escapeHtml(r.team)}</em>` : ''}</span><em>${r.kills}K</em><em>${r.deaths}Ö</em><em>${r.cubes}◆</em></div>`
       )
       .join('');
-    const won = msg.results?.[0]?.id === app.myId;
-    showOverlay(`<h2>${won ? 'KAZANDIN!' : 'MAÇ BİTTİ'}</h2><div class="ov-table">${rows}</div><p class="ov-sub">8 saniye içinde lobiye dönülüyor…</p>`);
+    const me = app.state?.players?.find((p) => p.id === app.myId);
+    let won = msg.results?.[0]?.id === app.myId;
+    if (msg.winner) {
+      won = msg.winner === 'A' || msg.winner === 'B' ? me?.team === msg.winner : msg.winner === me?.name;
+    }
+    const teamLine = msg.teamScore && msg.mode?.teams
+      ? `<p class="ov-sub">TAKIM A ${msg.teamScore.A || 0} — ${msg.teamScore.B || 0} TAKIM B</p>`
+      : '';
+    showOverlay(`<h2>${won ? 'KAZANDIN!' : 'MAÇ BİTTİ'}</h2>${teamLine}<div class="ov-table">${rows}</div><p class="ov-sub">8 saniye içinde lobiye dönülüyor…</p>`);
     toggleScoreboard(false);
     setTimeout(hideOverlay, 7600);
   });
@@ -1141,13 +1201,65 @@ function bindLobby() {
   $('#lobbyModeSelector')?.addEventListener('click', (e) => {
     const btn = e.target.closest('.mode-btn');
     if (!btn) return;
+    if (app.hostId !== app.myId) {
+      toast('Modu sadece host seçebilir.', 'warn');
+      return;
+    }
     net.send('selectMode', { mode: btn.dataset.mode });
-    toast('Mod: ' + btn.dataset.mode, 'good');
+    toast('Mod: ' + (MODE_NAMES[btn.dataset.mode] || btn.dataset.mode), 'good');
   });
+}
+
+// ---------------------------------------------------------------- sohbet / emot
+function openChat() {
+  if (app.phase !== 'playing') return;
+  $('#chatEntry')?.classList.remove('hidden');
+  $('#chatInput')?.focus();
+  if (document.pointerLockElement) document.exitPointerLock?.();
+}
+
+function closeChat() {
+  const entry = $('#chatEntry');
+  entry?.classList.add('hidden');
+  const input = $('#chatInput');
+  if (input) {
+    input.value = '';
+    input.blur();
+  }
+}
+
+function sendChat() {
+  const input = $('#chatInput');
+  const text = (input?.value || '').trim();
+  if (text) net.send('say', { text });
+  if (input) input.value = '';
+  closeChat();
+}
+
+function sendEmote(text) {
+  if (!text) return;
+  net.send('emote', { text });
+  haptic(12);
 }
 
 function bindHud() {
   $('#craftBtn')?.addEventListener('click', submitCraft);
+
+  $('#chatToggle')?.addEventListener('click', () => {
+    if ($('#chatEntry')?.classList.contains('hidden')) openChat();
+    else closeChat();
+  });
+  $('#chatSend')?.addEventListener('click', sendChat);
+  $('#chatInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      sendChat();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeChat();
+    }
+  });
+  for (const b of $$('.emote-btn')) b.addEventListener('click', () => sendEmote(b.dataset.emote));
   $('#craftInput')?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -1254,6 +1366,30 @@ function loop(now) {
     motionAcc = 0;
     net.sendMotion(world.getMotion());
   }
+
+  // RTT ölçümü (sunucu t0'ı geri gönderir)
+  app.pingAcc = (app.pingAcc || 0) + dt;
+  if (app.pingAcc >= 2 && net.isOpen) {
+    app.pingAcc = 0;
+    net.send('ping', { t0: performance.now() });
+  }
+
+  updateLoot();
+}
+
+// Yere dökülen küpleri üzerinden geçince topla (server `collect` bekliyor).
+function updateLoot() {
+  if (!net.isOpen || app.phase !== 'playing') return;
+  const me = app.state?.players?.find((p) => p.id === app.myId);
+  if (!me?.alive) return;
+  const now = performance.now();
+  if (now < (app.nextLoot || 0)) return;
+  const cube = world?.nearestCube?.(world.local.pos);
+  if (!cube) return;
+  const d = Math.hypot(cube.x - world.local.pos.x, cube.z - world.local.pos.z);
+  if (d > 2) return;
+  app.nextLoot = now + 220;
+  net.send('collect', { id: cube.id });
 }
 
 // ---------------------------------------------------------------- başlangıç

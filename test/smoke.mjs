@@ -1,5 +1,5 @@
 import WebSocket from 'ws';
-import { generateItem } from './server/ai.js';
+import { generateItem } from '../server/ai.js';
 
 const URL = process.env.CW_WS_URL || 'ws://127.0.0.1:3000/ws';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -107,6 +107,16 @@ await sleep(150);
 const afterLeave = a.inbox.filter((m) => m.t === 'room' && m.mapId === 'dune');
 ok('host olmayan harita değiştiremiyor', afterLeave.length === 0);
 
+// --- mod kuralları (v1.6)
+b.send('selectMode', { mode: 'team' });
+await sleep(180);
+ok('host olmayan mod değiştiremiyor', !a.inbox.some((m) => m.t === 'room' && m.mode?.id === 'team'));
+a.send('selectMode', { mode: 'team' });
+const roomTeam = await a.wait((m) => m.t === 'room' && m.mode?.id === 'team', 3000);
+ok('host modu TAKIM yaptı', roomTeam.mode.id === 'team' && roomTeam.mode.teams === true);
+a.send('selectMode', { mode: 'classic' });
+await a.wait((m) => m.t === 'room' && m.mode?.id === 'classic', 3000);
+
 a.send('start');
 const mapA = await a.wait((m) => m.t === 'map');
 const mapB = await b.wait((m) => m.t === 'map');
@@ -207,6 +217,79 @@ if (bCraft.ok) {
 // ölüm / respawn
 a.send('motion', { pos: [0, 0, 0], yaw: 0, speed: 0 });
 b.send('motion', { pos: [0, 0, 0], yaw: 0, speed: 0 });
+
+// --- TAKIM modu: takım ataması ve takım skoru
+const c = new C('C');
+await c.open();
+c.send('join', { name: 'Can', color: '#6ee7a8' });
+const wc = await c.wait((m) => m.t === 'welcome');
+const d = new C('D');
+await d.open();
+d.send('join', { name: 'Deniz', color: '#b06bff', code: wc.code });
+await d.wait((m) => m.t === 'welcome');
+await c.wait((m) => m.t === 'room' && m.players.length === 2, 4000);
+c.send('selectMode', { mode: 'team' });
+await c.wait((m) => m.t === 'room' && m.mode?.id === 'team', 3000);
+c.send('start');
+const teamState = await c.wait((m) => m.t === 'state' && m.players.length === 2, 6000);
+ok(
+  'takım modunda oyuncular A/B',
+  teamState.players.every((p) => p.team === 'A' || p.team === 'B') && new Set(teamState.players.map((p) => p.team)).size === 2,
+  teamState.players.map((p) => p.name + ':' + p.team).join(', ')
+);
+ok('takım skoru sıfırdan başlıyor', teamState.teamScore?.A === 0 && teamState.teamScore?.B === 0);
+ok('takım modunda respawn açık', teamState.respawn === true);
+
+// --- BATTLE ROYALE: daralan alan + alan dışı hasar
+const e = new C('E');
+await e.open();
+e.send('join', { name: 'Ece', color: '#ffcf5c' });
+const we = await e.wait((m) => m.t === 'welcome');
+const f = new C('F');
+await f.open();
+f.send('join', { name: 'Furkan', color: '#ff8a3d', code: we.code });
+await f.wait((m) => m.t === 'welcome');
+const g = new C('G');
+await g.open();
+g.send('join', { name: 'Gizem', color: '#00e5a0', code: we.code });
+await g.wait((m) => m.t === 'welcome');
+await e.wait((m) => m.t === 'room' && m.players.length === 3, 4000);
+e.send('selectMode', { mode: 'battleroyale' });
+await e.wait((m) => m.t === 'room' && m.mode?.id === 'battleroyale', 3000);
+e.send('start');
+const brMap = await e.wait((m) => m.t === 'map', 6000);
+const brState = await e.wait((m) => m.t === 'state' && !!m.zone, 6000);
+ok('BR güvenli alanı oluştu', brState.zone.r > 0 && brState.zone.r < brMap.map.radius, 'r=' + brState.zone.r);
+ok('BR modunda respawn kapalı', brState.respawn === false);
+const lim = (brMap.map.radius || 150) - 2;
+e.send('motion', { pos: [0, 0, lim], yaw: 0, speed: 0 });
+const hurt = await e
+  .wait((m) => m.t === 'state' && (m.players.find((p) => p.id === we.id)?.hp ?? 100) < 100, 5000)
+  .catch(() => null);
+ok('alan dışında hasar alınıyor', !!hurt, hurt ? 'hp ' + hurt.players.find((p) => p.id === we.id).hp : 'hasar yok');
+
+// alan dışında ölüm → çantadaki küpler yere dökülür ve toplanabilir
+const brCubes = await mineCells(e, [[1, 0], [2, 0], [3, 0], [1, 1], [2, 1]], 25);
+ok('BR modunda kazma çalışıyor', brCubes >= 20, String(brCubes) + ' küp');
+e.send('motion', { pos: [0, 0, lim], yaw: 0, speed: 0 });
+const deathEv = await e.wait((m) => m.t === 'event' && m.kind === 'death' && m.id === we.id, 20000).catch(() => null);
+ok('alan dışında ölüm gerçekleşti', !!deathEv);
+const drop = await e.wait((m) => m.t === 'cubeDrop', 4000).catch(() => null);
+const dropTotal = drop ? drop.cubes.reduce((s, c) => s + c.amount, 0) : 0;
+ok('ölünce küpler yere dökülüyor', !!drop && dropTotal > 0, drop ? dropTotal + ' küp · ' + drop.cubes.length + ' parça' : 'dökülmedi');
+const dropCube = drop?.cubes?.[0];
+if (dropCube) {
+  f.send('motion', { pos: [dropCube.x, 0, dropCube.z], yaw: 0, speed: 0 });
+  await sleep(260);
+  f.send('collect', { id: dropCube.id });
+  const got = await f.wait((m) => m.t === 'cubes' && m.amount > 0, 3000).catch(() => null);
+  ok('düşen küp toplanabiliyor', !!got, got ? '+' + got.amount + ' küp' : 'toplanamadı');
+}
+g.close();
+c.close();
+d.close();
+e.close();
+f.close();
 
 console.log('\n--- özet ---');
 const fails = results.filter((r) => !r.pass);

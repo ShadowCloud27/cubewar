@@ -21,8 +21,11 @@ const GAME_MODES = {
     name: 'Klasik',
     roundSeconds: 300,
     maxPlayers: 8,
-    minPlayers: 2,
+    minPlayers: 1,
     cubeLimitPerPlayer: 150,  // max cubes per player
+    respawn: true,
+    teams: false,
+    scoreLimit: 0,
     description: 'Standart kurallar, 5 dakika tur, 8 oyuncu'
   },
   survival: {
@@ -31,15 +34,21 @@ const GAME_MODES = {
     maxPlayers: 6,
     minPlayers: 2,
     cubeLimitPerPlayer: 200,
-    description: 'Daha uzun tur, daha az oyuncu, daha fazla küp'
+    respawn: false,
+    teams: false,
+    scoreLimit: 0,
+    description: 'Ölünce bekleme yok: son ayakta kalan kazanır'
   },
   team: {
     name: 'Takım',
     roundSeconds: 360,
     maxPlayers: 8,
-    minPlayers: 4,
+    minPlayers: 2,
     cubeLimitPerPlayer: 100,
-    description: '4vs4 takım oyunu, paylaşımlı kubeler'
+    respawn: true,
+    teams: true,
+    scoreLimit: 25,
+    description: '2 takım, dost ateşi kapalı, 25 öldürmeye ilk ulaşan kazanır'
   },
   battleroyale: {
     name: 'Battle Royale',
@@ -47,7 +56,11 @@ const GAME_MODES = {
     maxPlayers: 10,
     minPlayers: 2,
     cubeLimitPerPlayer: 50,
-    description: 'Kısa tur, son remaining kazanır'
+    respawn: false,
+    teams: false,
+    zone: true,
+    scoreLimit: 0,
+    description: 'Alan daralır, ölünce dönüş yok: son kalan kazanır'
   }
 };
 
@@ -112,7 +125,9 @@ function createRoom(selectedMode = 'classic') {
     endsAt: 0,
     endedAt: 0,
     results: null,
-    mode: selectedMode
+    mode: selectedMode,
+    teamScore: { A: 0, B: 0 },
+    zone: null
   };
   rooms.set(code, room);
   return room;
@@ -131,6 +146,7 @@ function roomInfo(room) {
       id: p.id,
       name: p.name,
       color: p.color,
+      team: p.team || null,
       isHost: p.id === room.hostId
     })),
     maps: MAPS.map((m) => ({
@@ -143,11 +159,15 @@ function roomInfo(room) {
     })),
     timeLeft: Math.max(0, Math.round(room.phase === 'playing' ? (room.endsAt - Date.now()) / 1000 : mode.roundSeconds)),
     results: room.results,
+    teamScore: room.teamScore,
     mode: {
       id: room.mode,
       name: mode.name,
       minPlayers: mode.minPlayers,
       maxPlayers: mode.maxPlayers,
+      respawn: mode.respawn !== false,
+      teams: !!mode.teams,
+      scoreLimit: mode.scoreLimit || 0,
       description: mode.description
     }
   };
@@ -193,6 +213,7 @@ function makePlayer(id, ws, name, color) {
     building: null,
     companionSpec: null,
     companion: null,
+    team: null,
     kills: 0,
     deaths: 0,
     streak: 0,
@@ -205,6 +226,11 @@ function makePlayer(id, ws, name, color) {
 function placePlayers(room) {
   const list = [...room.players.values()];
   const map = mapById(room.mapId);
+  const mode = GAME_MODES[room.mode] || GAME_MODES.classic;
+  // Takım modunda oyuncular sırayla A/B takımlarına dağıtılır (dengeli).
+  list.forEach((p, i) => {
+    p.team = mode.teams ? (i % 2 === 0 ? 'A' : 'B') : null;
+  });
   list.forEach((p, i) => {
     const sp = spawnPoint(map, i, list.length);
     p.pos = { x: sp.x, y: 0, z: sp.z };
@@ -220,6 +246,9 @@ function placePlayers(room) {
     p.kills = 0;
     p.deaths = 0;
     p.lastDamage = 0;
+    p.respawnAt = 0;
+    p.invulnUntil = 0;
+    p.zoneTick = 0;
   });
 }
 
@@ -231,6 +260,10 @@ function startRound(room) {
   room.endsAt = Date.now() + mode.roundSeconds * 1000;
   room.projectiles = [];
   room.results = null;
+  room.teamScore = { A: 0, B: 0 };
+  room.zone = mode.zone
+    ? { x: 0, z: 0, r: map.radius * 0.92, minR: Math.max(18, map.radius * 0.3), shrinkAt: Date.now() + 45000, dps: 9 }
+    : null;
   // Zemin artık toplanacak küp kaynağı: havada uçuşan küp yok.
   room.cubes = [];
   room.ground = new Map();
@@ -259,12 +292,20 @@ function publicMap(map) {
 function endRound(room) {
   room.phase = 'ended';
   room.endedAt = Date.now();
+  const mode = GAME_MODES[room.mode] || GAME_MODES.classic;
   const results = [...room.players.values()]
-    .map((p) => ({ id: p.id, name: p.name, color: p.color, kills: p.kills, deaths: p.deaths, cubes: p.cubes }))
+    .map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team || null, kills: p.kills, deaths: p.deaths, cubes: p.cubes }))
     .sort((a, b) => b.kills - a.kills || b.cubes - a.cubes);
   room.results = results;
   room.building = null;
-  broadcast(room, { t: 'roundEnd', results });
+  let winner = null;
+  if (mode.teams) {
+    winner = room.teamScore.A === room.teamScore.B ? null : room.teamScore.A > room.teamScore.B ? 'A' : 'B';
+  } else if (!mode.respawn) {
+    const alive = results.filter((r) => r.deaths === 0 || room.players.get(r.id)?.alive);
+    winner = alive.length === 1 ? alive[0].name : null;
+  }
+  broadcast(room, { t: 'roundEnd', results, mode: { id: room.mode, name: mode.name, teams: !!mode.teams }, teamScore: room.teamScore, winner });
   syncRoom(room);
 }
 
@@ -322,6 +363,9 @@ function spawnProjectile(room, owner, origin, dir, spec, opts = {}) {
 
 function damage(room, victim, amount, attacker) {
   if (!victim.alive) return;
+  const mode = GAME_MODES[room.mode] || GAME_MODES.classic;
+  // Takım modunda dost ateşi kapalı
+  if (mode.teams && attacker && attacker.id !== victim.id && attacker.team && attacker.team === victim.team) return;
   // Doğma koruması: yeni doğan oyuncu 1.5 sn hasar almaz (spawn kill engeli)
   if (victim.invulnUntil && victim.invulnUntil > Date.now()) return;
   // Kalkan: hasari %55 azaltir (6 sn)
@@ -334,14 +378,18 @@ function damage(room, victim, amount, attacker) {
     victim.hp = 0;
     victim.alive = false;
     victim.deaths += 1;
-    victim.respawnAt = Date.now() + 3000;
+    // Respawn kapalı modlarda (survival / battle royale) oyuncu tur boyunca ölü kalır.
+    victim.respawnAt = mode.respawn === false ? Infinity : Date.now() + 3000;
     victim.building = null;
     victim.companion = null;
     victim.streak = 0;
-    emit(room, { kind: 'death', id: victim.id, x: victim.pos.x, y: victim.pos.y + 1.2, z: victim.pos.z, dmg: Math.round(amount), by: attacker?.id ?? null, respawnIn: 3 });
+    emit(room, { kind: 'death', id: victim.id, x: victim.pos.x, y: victim.pos.y + 1.2, z: victim.pos.z, dmg: Math.round(amount), by: attacker?.id ?? null, respawnIn: mode.respawn === false ? 0 : 3 });
     if (attacker && attacker !== victim) {
       attacker.kills += 1;
       attacker.streak = (attacker.streak || 0) + 1;
+      if (mode.teams && attacker.team && room.teamScore[attacker.team] !== undefined) {
+        room.teamScore[attacker.team] += 1;
+      }
       attacker.cubes = Math.min(MAX_CUBES, attacker.cubes + 15);
       // Seri ödülleri (killstreak): 3/5/7/10
       const STREAKS = { 3: 'SERİ x3', 5: 'DURDURULAMAZ x5', 7: 'EFSANE x7', 10: 'TANRISAL x10' };
@@ -357,7 +405,43 @@ function damage(room, victim, amount, attacker) {
       victim: victim.name,
       victimId: victim.id
     });
+    // Çantadaki küpler yere dökülür: ganimet olarak toplanabilir.
+    const drop = Math.min(victim.cubes, 60);
+    if (drop > 0) {
+      victim.cubes -= drop;
+      spawnGroundCubes(room, victim.pos, drop);
+      send(victim.ws, { t: 'cubes', cubes: victim.cubes, amount: -drop });
+    }
   }
+}
+
+// Yere küp bırakma: ölen oyuncunun ganimetini haritaya saçar.
+function spawnGroundCubes(room, pos, total) {
+  if (!total || total <= 0) return [];
+  if (room.cubes.length > 120) return [];
+  const count = Math.min(6, Math.max(1, Math.ceil(total / 12)));
+  const per = Math.floor(total / count);
+  const rest = total - per * count;
+  const created = [];
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const dist = 1 + Math.random() * 2.5;
+    const amount = per + (i === 0 ? rest : 0);
+    if (amount <= 0) continue;
+    const cube = {
+      id: nextEntityId++,
+      x: pos.x + Math.cos(a) * dist,
+      z: pos.z + Math.sin(a) * dist,
+      amount,
+      active: true,
+      backAt: 0,
+      drop: true
+    };
+    room.cubes.push(cube);
+    created.push({ id: cube.id, x: round2(cube.x), z: round2(cube.z), amount });
+  }
+  if (created.length) broadcast(room, { t: 'cubeDrop', cubes: created });
+  return created;
 }
 
 // Zincirleme hasar (yildirim kombinasyonlari)
@@ -531,6 +615,7 @@ function tickCompanions(room, dt, now) {
 
 function tick(room, dt) {
   const now = Date.now();
+  const mode = GAME_MODES[room.mode] || GAME_MODES.classic;
 
   if (room.phase === 'playing') {
     for (const p of room.players.values()) {
@@ -599,10 +684,34 @@ function tick(room, dt) {
       }
     }
 
+    // Battle Royale: güvenli alan daralır, dışındaki oyuncular saniyede 9 hasar alır
+    if (room.zone && now >= room.zone.shrinkAt) {
+      const remain = Math.max(1, (room.endsAt - now) / 1000);
+      const step = (room.zone.r - room.zone.minR) / remain;
+      room.zone.r = Math.max(room.zone.minR, room.zone.r - step * dt);
+    }
+    if (room.zone) {
+      for (const p of room.players.values()) {
+        if (!p.alive) continue;
+        const d = Math.hypot(p.pos.x - room.zone.x, p.pos.z - room.zone.z);
+        if (d > room.zone.r && now >= (p.zoneTick || 0)) {
+          p.zoneTick = now + 1000;
+          damage(room, p, room.zone.dps, null);
+        }
+      }
+    }
+
     tickProjectiles(room, dt);
     tickCompanions(room, dt, now);
 
-    if (now >= room.endsAt) endRound(room);
+    if (now >= room.endsAt) {
+      endRound(room);
+    } else if (mode.scoreLimit && (room.teamScore.A >= mode.scoreLimit || room.teamScore.B >= mode.scoreLimit)) {
+      endRound(room);
+    } else if (mode.respawn === false && room.players.size >= 2) {
+      const aliveCount = [...room.players.values()].filter((p) => p.alive).length;
+      if (aliveCount <= 1) endRound(room);
+    }
   } else if (room.phase === 'ended' && now - room.endedAt > 8000) {
     backToLobby(room);
   }
@@ -613,10 +722,17 @@ function tick(room, dt) {
       t: 'state',
       phase: room.phase,
       timeLeft: Math.max(0, Math.round((room.endsAt - now2) / 1000)),
+      modeId: room.mode,
+      respawn: mode.respawn !== false,
+      teamScore: room.teamScore,
+      zone: room.zone
+        ? { x: round2(room.zone.x), z: round2(room.zone.z), r: round2(room.zone.r), shrinking: now2 >= room.zone.shrinkAt }
+        : null,
       players: [...room.players.values()].map((p) => ({
         id: p.id,
         name: p.name,
         color: p.color,
+        team: p.team || null,
         pos: [round2(p.pos.x), round2(p.pos.y), round2(p.pos.z)],
         yaw: round2(p.yaw),
         speed: round2(p.speed),
@@ -717,7 +833,7 @@ function handleMessage(room, player, msg) {
         const amount = Math.min(cube.amount, room_);
         player.cubes += amount;
         cube.active = false;
-        cube.backAt = Date.now() + CUBE_RESPAWN_MS + Math.random() * 4000;
+        cube.backAt = cube.drop ? Infinity : Date.now() + CUBE_RESPAWN_MS + Math.random() * 4000;
         emit(room, { kind: 'cubeTaken', id: cube.id, by: player.id, amount });
         send(player.ws, { t: 'cubes', cubes: player.cubes, amount });
         return;
@@ -748,7 +864,7 @@ function handleMessage(room, player, msg) {
       }
       player.cubes += amount;
       cube.active = false;
-      cube.backAt = Date.now() + CUBE_RESPAWN_MS + Math.random() * 4000;
+      cube.backAt = cube.drop ? Infinity : Date.now() + CUBE_RESPAWN_MS + Math.random() * 4000;
       emit(room, { kind: 'cubeTaken', id: cube.id, by: player.id, amount });
       send(player.ws, { t: 'cubes', cubes: player.cubes, amount });
       return;
@@ -899,6 +1015,23 @@ function handleMessage(room, player, msg) {
         player.active = idx;
         send(player.ws, { t: 'active', index: idx });
       }
+      return;
+    }
+
+    case 'selectMode': {
+      if (player.id !== room.hostId || room.phase !== 'lobby') return;
+      const modeId = String(msg.mode || 'classic');
+      if (!GAME_MODES[modeId]) return;
+      room.mode = modeId;
+      room.timeLeft = GAME_MODES[modeId].roundSeconds;
+      room.teamScore = { A: 0, B: 0 };
+      syncRoom(room);
+      emit(room, { kind: 'announce', text: 'Mod: ' + GAME_MODES[modeId].name });
+      return;
+    }
+
+    case 'ping': {
+      send(player.ws, { t: 'ping', t0: msg.t0 || 0 });
       return;
     }
 

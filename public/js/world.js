@@ -46,6 +46,7 @@ export class World {
     this.mapGroup = null;
     this.obstacles = [];
     this.cubeMeshes = new Map();
+    this.zoneRing = null;
     this.dashTimer = 0;
     this.fireTimer = 0;
     this.cubes = [];
@@ -121,6 +122,7 @@ export class World {
       }
     });
     this.mapGroup = null;
+    this.hideZone();
     this.cubeMeshes.clear();
     this.cubes = [];
     this.obstacles = [];
@@ -2116,6 +2118,58 @@ function assignCubeType(rnd) {
   showCube(id) {
     const mesh = this.cubeMeshes.get(id);
     if (mesh) mesh.visible = true;
+  }
+
+  // Ölen oyuncunun çantasından yere dökülen küpler
+  addCubes(list) {
+    if (!Array.isArray(list) || !this.mapGroup) return;
+    const geo = new THREE.BoxGeometry(0.22, 0.22, 0.22);
+    for (const c of list) {
+      if (!c || this.cubeMeshes.has(c.id)) continue;
+      const mesh = new THREE.Mesh(
+        geo,
+        new THREE.MeshStandardMaterial({
+          color: 0xffcf5c,
+          emissive: 0xffa000,
+          emissiveIntensity: 0.9,
+          roughness: 0.3,
+          metalness: 0.5
+        })
+      );
+      mesh.position.set(c.x, 0.62, c.z);
+      mesh.userData.baseY = 0.62;
+      mesh.userData.id = c.id;
+      mesh.userData.floatPhase = Math.random() * Math.PI * 2;
+      this.mapGroup.add(mesh);
+      this.cubeMeshes.set(c.id, mesh);
+      this.cubes.push({ id: c.id, x: c.x, z: c.z, amount: c.amount });
+      this.burst(c.x, 0.8, c.z, 0xffcf5c, 8, 3);
+    }
+  }
+
+  // Battle Royale güvenli alan halkası
+  setZone(x, z, r) {
+    if (!this.zoneRing) {
+      const geo = new THREE.RingGeometry(0.985, 1, 128);
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xff4d6d,
+        transparent: true,
+        opacity: 0.5,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      this.zoneRing = new THREE.Mesh(geo, mat);
+      this.zoneRing.rotation.x = -Math.PI / 2;
+      this.scene.add(this.zoneRing);
+    }
+    this.zoneRing.visible = true;
+    this.zoneRing.position.set(x, 0.08, z);
+    this.zoneRing.scale.setScalar(Math.max(2, r));
+    this.zoneRing.material.opacity = 0.38 + Math.sin(this.time * 2) * 0.14;
+  }
+
+  hideZone() {
+    if (this.zoneRing) this.zoneRing.visible = false;
   }
 
   // Eski tek-nokta kazma sistemi kaldırıldı: zemin artık 3 katmanlı küp ızgarası.

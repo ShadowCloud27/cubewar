@@ -1774,3 +1774,78 @@ html[data-colorblind="on"] { filter: saturate(1.35) contrast(1.08); }
 .player-chip b { font-size: 8px; color: var(--gold, #ffcf5c); letter-spacing: 0.1em; }
 .player-chip.me { border-color: rgba(53, 208, 255, 0.6); }
 #pickupHint { font-size: 11px; color: #ffe27a; }
+
+/* ---------- v1.6: mod etiketleri, alan uyarisi, sohbet ---------- */
+.hud-tags {
+  position: absolute;
+  left: 50%;
+  top: 62px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 6;
+  max-width: 92vw;
+}
+.hud-tag {
+  font: 700 11px/1 var(--font, system-ui, sans-serif);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 6px 10px;
+  border-radius: 999px;
+  color: #cfe9ff;
+  background: rgba(6, 12, 24, 0.62);
+  border: 1px solid rgba(120, 200, 255, 0.25);
+  backdrop-filter: blur(6px);
+}
+.hud-tag.team { color: #ffd76a; border-color: rgba(255, 207, 92, 0.45); }
+.hud-tag.team.b { color: #8fe4ff; border-color: rgba(53, 208, 255, 0.45); }
+.hud-tag.warn {
+  color: #ffd0da;
+  background: rgba(255, 77, 109, 0.22);
+  border-color: rgba(255, 77, 109, 0.6);
+  animation: pulseWarn 0.9s ease-in-out infinite;
+}
+@keyframes pulseWarn { 50% { opacity: 0.5; } }
+
+.chatbar {
+  position: absolute;
+  right: 12px;
+  bottom: calc(152px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  z-index: 9;
+}
+.chat-entry {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(6, 12, 24, 0.86);
+  border: 1px solid rgba(120, 200, 255, 0.25);
+  backdrop-filter: blur(8px);
+}
+.chat-entry.hidden { display: none; }
+.chat-entry input {
+  width: min(44vw, 220px);
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(120, 200, 255, 0.22);
+  background: rgba(10, 18, 34, 0.9);
+  color: #e8f4ff;
+  font: 500 13px/1.2 var(--font, system-ui, sans-serif);
+  outline: none;
+}
+.chat-entry input:focus { border-color: rgba(53, 208, 255, 0.6); }
+.chat-entry .btn.small { padding: 8px 10px; font-size: 11px; }
+
+@media (max-width: 720px) {
+  .chatbar { right: 8px; bottom: calc(210px + env(safe-area-inset-bottom, 0px)); }
+  .chat-entry input { width: 40vw; }
+  .hud-tags { top: 54px; }
+}

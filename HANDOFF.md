@@ -68,3 +68,14 @@ değil. Bu yüzden push/deploy yapılamadı. Sırasıyla:
 
 Not: Render ücretsiz planda servis 15 dakika trafik almazsa uykuya geçer; ilk
 açılış 30–60 sn sürebilir. Bu bir hata değildir.
+
+## v1.6.0 (2026-11-26) — yayına hazır
+
+- Sürüm `1.6.0`; `CHANGELOG.md` ve `PROGRESS.md` güncel.
+- Testler: `npm test` 16/16, `test/smoke.mjs` 40/40 (sunucu `PORT=3000` çalışırken).
+- Yeni mesaj tipleri: sunucu→istemci `cubeDrop`; istemci→sunucu `selectMode`,
+  `ping`, `say`, `emote`, `collect`. AGENTS.md kuralı gereği ikisi de
+  `server/index.js` + `public/js/main.js` (`net.on`) tarafında ele alınıyor.
+- Yayın: GitHub remote/token yok, `gh` yok → push ve Render deploy hâlâ elle.
+  1) `git remote add origin <repo>` 2) `git push -u origin <dal> --tags`
+  3) Render → New Web Service → repo → `render.yaml` otomatik.

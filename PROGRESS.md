@@ -102,3 +102,29 @@ Render erişimi yok. Elle yayın adımları `HANDOFF.md` sonunda.
 1. GitHub'a push + Render deploy (elle, HANDOFF).
 2. WebRTC sesli sohbet arayüzü (sunucu hazır).
 3. Karakter kişiselleştirme: stil/kostüm/aksesuar slotları.
+
+## 2026-11-26 · v1.6.0 — Mod kuralları, ganimet, sohbet
+
+**Yapılanlar**
+- Mod sunucu tarafı: `GAME_MODES` içine `respawn/teams/scoreLimit/zone/minPlayers`;
+  takım ataması (A/B), dost ateşi kapalı, takım skoru, tur sonu `winner`.
+- Battle Royale: daralan güvenli alan (`zone.r`, 45 sn sonra daralma, min yarıçap),
+  alan dışında 9 hasar/sn, kazanma koşulu.
+- Survival/BR'de yeniden doğma kapalı (`respawnAt = Infinity`), istemcide
+  "ELENDİN · izliyorsun" ekranı.
+- Ganimet: ölen oyuncunun küpleri yere dökülür (`cubeDrop`, en fazla 6 parça /
+  60 küp); istemci üzerinden geçince `collect` gönderir, düşen küpler respawn olmaz.
+- İstemci: mod/takım HUD etiketleri, alan dışı uyarısı, haritada kırmızı halka,
+  lobide mod seçici (host), skor tablosunda takım.
+- Sohbet: 💬 butonu + Enter/T, mobil giriş alanı, GG/👋/✔ hızlı emot.
+- Ping: gerçek RTT (2 sn'de bir `ping`).
+
+**Doğrulanan**
+- `npm test` → 16/16.
+- `test/smoke.mjs` → **40/40** (mod seçimi, host yetkisi, takım A/B, takım skoru,
+  respawn kuralları, BR alanı, alan dışı hasar ve ölüm, ganimet dökülmesi,
+  düşen küpün toplanması).
+- `node --check` → sunucu + istemci dosyaları.
+
+**Doğrulanmayan**
+- Tarayıcıda görsel/etkileşim testi yapılmadı (HUD, sohbet balonu, alan halkası).

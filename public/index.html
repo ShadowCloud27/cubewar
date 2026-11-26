@@ -86,7 +86,7 @@
 
         <div class="menu-foot">
           <button class="btn ghost small" id="openSettingsBtn">⚙ Ayarlar</button>
-          <span class="build-badge">v1.5 · CUBEMIND</span>
+          <span class="build-badge">v1.6 · CUBEMIND</span>
         </div>
       </div>
     </section>
@@ -186,10 +186,10 @@
           <div class="map-list" id="mapList"></div>
 
           <div class="mode-selector-mobile" id="lobbyModeSelector">
-            <button class="mode-btn" data-mode="classic">K</button>
-            <button class="mode-btn" data-mode="survival">S</button>
-            <button class="mode-btn" data-mode="team">T</button>
-            <button class="mode-btn" data-mode="battleroyale">B</button>
+            <button class="mode-btn" data-mode="classic" title="Klasik · yeniden doğma açık" aria-label="Klasik">K</button>
+            <button class="mode-btn" data-mode="survival" title="Survival · yeniden doğma yok, son kalan kazanır" aria-label="Survival">S</button>
+            <button class="mode-btn" data-mode="team" title="Takım · A/B, dost ateşi kapalı, 30 kill" aria-label="Takım">T</button>
+            <button class="mode-btn" data-mode="battleroyale" title="Battle Royale · daralan güvenli alan" aria-label="Battle Royale">B</button>
           </div>
 
           <button class="btn primary block big" id="startBtn">SAVAŞI BAŞLAT</button>
@@ -210,6 +210,12 @@
       <div class="vitals">
         <div class="hp-wrap"><div class="hp-fill" id="hpFill"></div></div>
         <div class="score" id="scoreLine">K 0 · Ö 0</div>
+      </div>
+
+      <div class="hud-tags">
+        <span class="hud-tag" id="modeChip">KLASİK</span>
+        <span class="hud-tag team hidden" id="teamChip">TAKIM A</span>
+        <span class="hud-tag warn hidden" id="zoneWarn">ALAN DIŞINDA — HASAR!</span>
       </div>
 
       <button class="look-chip hidden" id="lookChip" type="button">🖱 Bakmak için tıkla</button>
@@ -238,7 +244,16 @@
         <div class="ai-card hidden" id="aiCard"><button class="ai-close btn round small" aria-label="Kapat">✕</button></div>
       </div>
 
-      <div id="chatPanel" class="chat hidden"></div>
+      <div id="chatPanel" class="chatbar">
+        <button class="btn round small" id="chatToggle" type="button" title="Sohbet (Enter)" aria-label="Sohbet">💬</button>
+        <div class="chat-entry hidden" id="chatEntry">
+          <input id="chatInput" maxlength="100" placeholder="Mesaj yaz…" autocomplete="off" />
+          <button class="btn primary small" id="chatSend" type="button">GÖNDER</button>
+          <button class="btn round small emote-btn" data-emote="GG" type="button">GG</button>
+          <button class="btn round small emote-btn" data-emote="Selam!" type="button">👋</button>
+          <button class="btn round small emote-btn" data-emote="Hazırım!" type="button">✔</button>
+        </div>
+      </div>
       <div class="controls">
         <div class="stick" id="stick">
           <div class="knob" id="knob"></div>
@@ -250,7 +265,7 @@
         </div>
       </div>
 
-      <div class="desk-hint">Sol tık ateş · Sağ tık nişan · WASD hareket · Boşluk zıpla · Shift dash/jetpack · E kaz · V konuş · O ayarlar · 1-4 slot · ESC fareyi bırak</div>
+      <div class="desk-hint">Sol tık ateş · Sağ tık nişan · WASD hareket · Boşluk zıpla · Shift dash/jetpack · E kaz · T/Enter sohbet · V konuş · O ayarlar · 1-4 slot · ESC fareyi bırak</div>
     </div>
 
     <!-- ============================= KATMANLAR ============================= -->
