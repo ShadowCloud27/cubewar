@@ -128,3 +128,42 @@ Render erişimi yok. Elle yayın adımları `HANDOFF.md` sonunda.
 
 **Doğrulanmayan**
 - Tarayıcıda görsel/etkileşim testi yapılmadı (HUD, sohbet balonu, alan halkası).
+
+## 2026-11-26 · v1.7.0 — Karakter, fizik, doku, yapı, harita
+
+**Yapılanlar**
+- `public/js/textures.js`: tema başına prosedürel canvas dokuları (zemin, blok,
+  sandık, parlama) + anizotropi ayarı; önbellek paylaşımlı, harita değişiminde
+  imha edilmiyor.
+- `public/js/structures.js`: kule (platform + 3 basamak + köprü), sandık yığını,
+  sütun + halka, tehlike şeritli bariyer mesh'leri; her yapı kendi `kind`'ına
+  göre üretiliyor ve çarpışma kutuları sunucudan geliyor.
+- `server/maps.js`: 10 haritanın hepsine 2 kule + 6 basamak + 2 köprü, 2–4
+  sandık, 2 sütun, 4 bariyer eklendi. Yerleşim aday konum/ölçek taramasıyla
+  yapılıyor (haritadaki mevcut engellerle çakışmayan yer seçilir); basamaklar
+  0.55 → 1.65 m yükseliyor, platform üstü 2.1 m. Havadaki yapılar `groundCell`
+  ve `genCubes` tarafından zemin bloklamıyor, altları kazılabiliyor.
+- `public/js/world.js`: dokulu zemin/blok/sandık, instanced karo renkleri,
+  yapı çarpışmaları, basamak tırmanan yatay çarpışma, coyote time + zıplama
+  tamponu + değişken zıplama, çömelme/kayma/jetpack/dash, kamera bob-dip-FOV,
+  karaktere nişan/çömelme durumu aktarımı, küp parlaması düzeltmesi.
+- `public/js/character.js`: yeni iskelet (dirsek/diz, zırh, sırt çantası,
+  jetpack alevi, kask/vizör) ve tamamen yenilenen animasyon durumu.
+- `public/js/main.js` + `public/index.html` + `public/css/style.css`: çömel (⬇)
+  ve atıl (⚡) dokunmatik butonlar, çift Shift dash, havada jetpack.
+
+**Doğrulanan**
+- `npm test` → 16/16; sunucu health 200; `test/smoke.mjs` → **40/40**.
+- `node --check` → sunucu ve istemci dosyaları (main.js ESM kopyasıyla).
+- Harita yapı sayımı: 10 haritanın hepsinde `platform: 2, step: 6, catwalk: 2`,
+  ayrıca `crate`/`pillar`/`barrier` mevcut.
+- Cloud browser'da tek maç: konsolda hata yok (yalnız WebGL ReadPixels uyarısı),
+  `world.obstacles` içinde tüm kind'lar, 74 dokulu mesh, 294 zemin karosu.
+- Fizik ölçümü (sabit dt, 60 Hz): yürüme 6.1 m/s, koşu 8.9, çömelme 3.0,
+  kayma 10.6 (aktif), zıplama tepe 1.84 m, 0.55 m basamaktan 2.1 m platforma
+  tırmanma, jetpack 1 sn'de yakıtı 1.00 → 0.58.
+
+**Doğrulanmayan**
+- Görsel kalite (dokuların/animasyonların nasıl göründüğü) ekran görüntüsüyle
+  incelenmedi; yalnız nesnelerin oluştuğu ve çalıştığı doğrulandı.
+- Gerçek telefonda dokunmatik his ve FPS ölçülmedi.

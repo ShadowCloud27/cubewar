@@ -79,3 +79,26 @@ açılış 30–60 sn sürebilir. Bu bir hata değildir.
 - Yayın: GitHub remote/token yok, `gh` yok → push ve Render deploy hâlâ elle.
   1) `git remote add origin <repo>` 2) `git push -u origin <dal> --tags`
   3) Render → New Web Service → repo → `render.yaml` otomatik.
+
+## v1.7.0 (2026-11-26) — karakter, fizik, doku, yapı
+
+- Sürüm `1.7.0`; `package.json`, HUD rozeti, `CHANGELOG.md`, `PROGRESS.md` güncel.
+- Yeni dosyalar: `public/js/textures.js` (prosedürel tema dokuları),
+  `public/js/structures.js` (kule/sandık/sütun/bariyer mesh'leri).
+- Her haritada 2 kule + 6 basamak + 2 köprü + sandık/sütun/bariyer var;
+  yapılar sunucudaki `obstacles` listesine `kind`/`y` ile girer, yani kazma
+  hücreleri ve istemci çarpışması aynı veriyi kullanır. Haritaya yapı eklemek
+  için `server/maps.js` içindeki `addStructures` yeterli; istemci tarafında ek
+  kod gerekmez, `structures.js` bilinmeyen `kind`'ı kutu olarak çizer.
+- Yeni istemci mesajı yok; AGENTS.md'deki çift taraf kuralı bu sürümde
+  uygulanacak yeni bir mesaj tipi doğurmadı. (`selectMode`, `collect`, `ping`,
+  `say`, `emote`, `cubeDrop` v1.6'dan geliyor.)
+- Fizik/kamera/karakter değişiklikleri istemci tarafında; sunucu otoritesi
+  değişmedi (hız/pozisyon doğrulaması aynı).
+- Testler: `npm test` 16/16, `test/smoke.mjs` 40/40. Cloud browser'da tek maç
+  yüklendi, konsol hatası yok; fizik sabit dt ile ölçüldü.
+- **Doğrulanmayan:** dokuların ve animasyonların görsel kalitesi (ekran
+  görüntüsü alınmadı), gerçek telefonda dokunmatik his/FPS, iki insan oyunculu
+  maç hissi. Yayın hâlâ elle (remote/token yok).
+- Sonraki adım önerisi: görsel geçiş (ekran görüntüsüyle doku/animasyon ayarı),
+  ardından WebRTC sesli sohbet arayüzü ve karakter kişiselleştirme slotları.

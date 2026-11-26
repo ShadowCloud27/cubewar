@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { createCharacter } from './character.js';
 import { buildVoxelModel, disposeModel } from './models.js';
+import { themeTextures, setAnisotropy } from './textures.js';
+import { buildStructures } from './structures.js';
 
 const COMPANION_MODELS = new Set(['trex', 'luffy', 'zoro', 'naruto', 'goku', 'dragon', 'lion', 'wolf', 'robot', 'tank', 'genie', 'hero']);
 // Yerde yürüyen yoldaşlar (ejderha/cin havada kalır)
@@ -28,6 +30,7 @@ export class World {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    setAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
     this.renderer.shadowMap.enabled = true;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -48,6 +51,11 @@ export class World {
     this.cubeMeshes = new Map();
     this.zoneRing = null;
     this.dashTimer = 0;
+    this.prevDash = false;
+    this.jumpBuffer = 0;
+    this.crouchView = 0;
+    this.camDip = 0;
+    this.bobTime = 0;
     this.fireTimer = 0;
     this.cubes = [];
     this.radius = 26;
@@ -75,7 +83,18 @@ export class World {
       alive: true,
       building: false,
       hp: 100,
-      digging: false
+      digging: false,
+      // --- hareket durumu (v1.7) ---
+      dashCd: 0,
+      dashTimer: 0,
+      landDip: 0,
+      coyote: 0.12,
+      slide: 0,
+      slideDirX: 0,
+      slideDirZ: 0,
+      crouch: 0,
+      jetpackFuel: 1,
+      stance: 0
     };
 
     this.tmp = new THREE.Vector3();
@@ -116,7 +135,9 @@ export class World {
       if (o.material) {
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         for (const m of mats) {
-          if (m.map) m.map.dispose();
+          // Prosedürel dokular tema önbelleğinde paylaşılır; harita
+          // değişiminde onları imha etmek diğer haritayı bozar.
+          if (m.map && !m.map.userData?.shared) m.map.dispose();
           m.dispose?.();
         }
       }
@@ -521,6 +542,7 @@ export class World {
     this.scene.add(hemi, dir, rim, warm);
 
     // zemin - 3 katmanlı küp ızgarası (sunucuyla aynı 5 m karo ölçüsü)
+    const textures = themeTextures(t);
     const TILE = 5, LAYERS = 3, THICK = 0.55;
     this.groundTiles = new Map();
     this.groundRemoved = new Map();
@@ -535,6 +557,7 @@ export class World {
         if (Math.hypot(x, z) > lim) continue;
         let blocked = false;
         for (const o of map.obstacles || []) {
+          if ((o.y || 0) > 0.5) continue; // havadaki platform zeminin altını kesmez
           if (Math.abs(x - o.x) < o.w / 2 + TILE * 0.45 && Math.abs(z - o.z) < o.d / 2 + TILE * 0.45) { blocked = true; break; }
         }
         if (!blocked) cells.push({ i, j, x, z, slots: [-1, -1, -1], hidden: new Set() });
@@ -543,15 +566,15 @@ export class World {
 
     const tileGeo = new THREE.BoxGeometry(TILE - 0.12, THICK, TILE - 0.12);
     const tmpMat = new THREE.Matrix4();
-    // Zemin karoları haritanın kendi renginden biraz daha açık; dama deseni ve
-    // ışıklı ızgara çizgileri sayesinde karanlık temalarda da "küp küp" okunur.
-    const topBase = new THREE.Color(t.ground).lerp(new THREE.Color(t.groundEdge || t.ground), 0.45);
+    // Zemin artık prosedürel doku kullanıyor: her karo kendi panel/kum/buz
+    // detayını taşır, instance rengi sadece açık-koyu dama etkisi verir.
     for (let layer = 0; layer < LAYERS; layer++) {
-      const base = topBase.clone().multiplyScalar(1 - layer * 0.18);
+      const layerShade = 1 - layer * 0.16;
       const mat = new THREE.MeshStandardMaterial({
-        color: base,
-        roughness: 0.86,
-        metalness: 0.08
+        color: 0xffffff,
+        map: textures.ground,
+        roughness: 0.84,
+        metalness: 0.1
       });
       const inst = new THREE.InstancedMesh(tileGeo, mat, cells.length);
       inst.receiveShadow = true;
@@ -560,9 +583,9 @@ export class World {
         cell.slots[layer] = idx;
         tmpMat.makeTranslation(cell.x, -layer * THICK - THICK / 2, cell.z);
         inst.setMatrixAt(idx, tmpMat);
-        const checker = (cell.i + cell.j) & 1 ? 1.22 : 1;
-        const shade = 1 + ((cell.i * 7 + cell.j * 13) % 5 - 2) * 0.018;
-        inst.setColorAt(idx, base.clone().multiplyScalar(checker * shade));
+        const checker = (cell.i + cell.j) & 1 ? 1.06 : 0.97;
+        const shade = 1 + ((cell.i * 7 + cell.j * 13) % 5 - 2) * 0.014;
+        inst.setColorAt(idx, new THREE.Color().setScalar(checker * shade * layerShade));
       });
       inst.instanceMatrix.needsUpdate = true;
       if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
@@ -653,14 +676,28 @@ export class World {
     };
     const boxMat = new THREE.MeshStandardMaterial({
       color: obstacleColors[t.deco] ?? new THREE.Color(t.groundEdge).offsetHSL(0, 0.05, 0.1),
-      emissive: new THREE.Color(t.accent).multiplyScalar(0.06),
+      map: textures.wall,
+      emissive: new THREE.Color(t.accent).multiplyScalar(0.05),
       roughness: 0.72,
       metalness: 0.3
+    });
+    const crateMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: textures.crate,
+      roughness: 0.8,
+      metalness: 0.08
+    });
+    const metalMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(t.groundEdge).lerp(new THREE.Color(0xffffff), 0.12),
+      map: textures.wall,
+      roughness: 0.42,
+      metalness: 0.62
     });
     const edgeMat = new THREE.LineBasicMaterial({ color: t.accent, transparent: true, opacity: 0.55 });
     const treeTrunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3020, roughness: 1 });
     const treeLeafMat = new THREE.MeshStandardMaterial({ color: 0x3f7a45, roughness: 0.95, flatShading: true });
     for (const o of map.obstacles) {
+      if (o.kind) continue; // özel yapılar aşağıda buildStructures ile kurulur
       if (t.deco === 'forest' && o.h >= 4) {
         // Ormanda yüksek engeller beton blok gibi değil, kalın gövdeli ağaç
         // olarak görünsün; çarpışma kutusu aynı kalıyor.
@@ -687,7 +724,20 @@ export class World {
         edges.position.copy(mesh.position);
         g.add(edges);
       }
-      this.obstacles.push({ x: o.x, y: 0, z: o.z, w: o.w, h: o.h, d: o.d });
+      this.obstacles.push({ x: o.x, y: o.y || 0, z: o.z, w: o.w, h: o.h, d: o.d });
+    }
+
+    // Katmanlı arena yapıları: basamak, platform, köprü, sandık siperi, sütun.
+    buildStructures({
+      group: g,
+      obstacles: map.obstacles.filter((o) => o.kind),
+      materials: { wall: boxMat, crate: crateMat, metal: metalMat, trim: edgeMat, accent: t.accent, topMap: textures.ground },
+      theme: { ...t, seed: map.seed || 1337 },
+      radius: map.radius
+    });
+    for (const o of map.obstacles) {
+      if (!o.kind) continue;
+      this.obstacles.push({ x: o.x, y: o.y || 0, z: o.z, w: o.w, h: o.h, d: o.d, kind: o.kind });
     }
 
     this.addDecor(map, g);
@@ -746,9 +796,11 @@ function assignCubeType(rnd) {
           transparent: true,
           opacity: 0.4
         });
+        // Parlama küpün çocuğu olmalı: aksi halde küp toplandığında
+        // arkada hayalet bir kutu kalıyordu.
         const glow = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.44, 0.44), glowMat);
-        glow.position.set(c.x, 0.63, c.z);
-        g.add(glow);
+        glow.scale.setScalar(2.3);
+        mesh.add(glow);
       }
       
       g.add(mesh);
@@ -1502,78 +1554,145 @@ function assignCubeType(rnd) {
     const L = this.local;
     if (!L.alive) {
       L.vel.set(0, 0, 0);
+      L.slide = 0;
+      L.jetpack = false;
       return;
     }
-    const maxSpeed = input.sprint ? 9.2 : 6.2;
-    // Dash: 0.22 saniyelik hiz patlamasi, cift press'te tekrar tetiklenir
-    if (input.dash && this.dashTimer <= 0) this.dashTimer = 0.22;
-    const dashing = this.dashTimer > 0;
-    L.dashing = dashing;
-    // Jetpack: yer cekimini yenecek itki (gravity ~ -24)
-    const jetpackThrust = input.jetpack ? Math.abs(this.gravity) * 2.1 : 0;
-    L.jetpack = jetpackThrust > 0;
-    let wx = input.wx;
-    let wz = input.wz;
-    const mag = Math.hypot(wx, wz);
+
+    // --- giriş normalizasyonu ---
+    let wx = Number(input.wx) || 0;
+    let wz = Number(input.wz) || 0;
+    let mag = Math.hypot(wx, wz);
     if (mag > 1) {
       wx /= mag;
       wz /= mag;
+      mag = 1;
     }
-    const accel = L.grounded ? 17 : 5.5;
-    L.vel.x += (wx * maxSpeed - L.vel.x) * Math.min(1, dt * accel);
-    L.vel.z += (wz * maxSpeed - L.vel.z) * Math.min(1, dt * accel);
+    const jumpHeld = !!input.jump;
+    const dashHeld = !!input.dash;
+    const dashPressed = !!input.dashPressed || (dashHeld && !this.prevDash);
+    this.prevDash = dashHeld;
+    const wantCrouch = !!input.crouch;
 
-    // velocity smoothing: natural decay when no input
-    if (mag === 0) {
-      const decay = dt * 4;
-      L.vel.x *= Math.max(0, 1 - decay);
-      L.vel.z *= Math.max(0, 1 - decay);
+    L.dashCd = Math.max(0, L.dashCd - dt);
+    if (L.grounded) L.coyote = 0.12;
+    else L.coyote = Math.max(0, L.coyote - dt);
+    if (jumpHeld) this.jumpBuffer = 0.13;
+    else this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
+
+    // --- çömelme / kayma ---
+    const planar = Math.hypot(L.vel.x, L.vel.z);
+    if (wantCrouch && L.grounded && L.slide <= 0 && planar > 7.0 && !L.slidingLock) {
+      L.slide = 0.55;
+      L.slideDirX = L.vel.x / (planar || 1);
+      L.slideDirZ = L.vel.z / (planar || 1);
+      L.vel.y = Math.max(L.vel.y, 1.4);
+      this.burst(L.pos.x, L.pos.y + 0.1, L.pos.z, 0xcfd8e3, 6, 3);
+    }
+    L.slidingLock = wantCrouch;
+    const sliding = L.slide > 0;
+    if (sliding) L.slide = Math.max(0, L.slide - dt);
+    L.crouch = sliding || (wantCrouch && L.grounded) ? 1 : 0;
+    L.stance += ((L.crouch ? 0.42 : 0) - L.stance) * (1 - Math.exp(-dt * 11));
+
+    const sprinting = !!input.sprint && !L.crouch;
+    let maxSpeed = 6.1;
+    if (L.crouch) maxSpeed = 3.0;
+    else if (sprinting) maxSpeed = 8.9;
+
+    // --- yatay hareket: ivme + sürtünme ---
+    const accel = L.grounded ? (L.crouch ? 10 : 15) : 7.2;
+    if (sliding) {
+      const slideSpeed = 6.5 + 6.5 * (L.slide / 0.55);
+      L.vel.x = L.slideDirX * slideSpeed;
+      L.vel.z = L.slideDirZ * slideSpeed;
+    } else {
+      const rate = 1 - Math.exp(-dt * accel);
+      L.vel.x += (wx * maxSpeed - L.vel.x) * rate;
+      L.vel.z += (wz * maxSpeed - L.vel.z) * rate;
+      if (mag < 0.02) {
+        const fric = Math.exp(-dt * (L.grounded ? 9 : 1.4));
+        L.vel.x *= fric;
+        L.vel.z *= fric;
+      }
     }
 
-    // Jump particles on leap
-    if (input.jump && L.grounded) {
-      L.vel.y = 9.1;
+    // --- dash: basılı tutmakla değil, basışla tetiklenir + bekleme süresi ---
+    if (dashPressed && L.dashCd <= 0 && !sliding && L.alive) {
+      L.dashTimer = 0.2;
+      L.dashCd = 0.95;
+    }
+    const dashing = L.dashTimer > 0;
+    if (dashing) L.dashTimer = Math.max(0, L.dashTimer - dt);
+    L.dashing = dashing;
+    if (dashing) {
+      let dx = wx;
+      let dz = wz;
+      if (Math.hypot(dx, dz) < 0.05) {
+        dx = -Math.sin(this.camYaw);
+        dz = -Math.cos(this.camYaw);
+      }
+      const dMag = Math.hypot(dx, dz) || 1;
+      const dashSpeed = maxSpeed + 9.5;
+      L.vel.x = (dx / dMag) * dashSpeed;
+      L.vel.z = (dz / dMag) * dashSpeed;
+      if (L.grounded && Math.random() < 0.5) {
+        this.burst(L.pos.x, L.pos.y + 0.15, L.pos.z, 0x8fd8ff, 2, 2.4);
+      }
+    }
+
+    // --- jetpack: sınırlı yakıt, yerde dolar ---
+    const wantJet = !!input.jetpack && !L.grounded && !dashing;
+    L.jetpack = wantJet && L.jetpackFuel > 0.015;
+    if (L.jetpack) {
+      L.jetpackFuel = Math.max(0, L.jetpackFuel - dt / 2.4);
+      L.vel.y = Math.min(L.vel.y + Math.abs(this.gravity) * 2.5 * dt, 10.5);
       L.grounded = false;
-      // Jump spark effect
-      const sparkGeo = new THREE.SphereGeometry(0.12, 8, 8);
-      const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffd700, transparent: true, opacity: 0.9, depthWrite: false });
-      const spark = new THREE.Mesh(sparkGeo, sparkMat);
+      if (Math.random() < 0.35) {
+        this.burst(
+          L.pos.x - Math.sin(L.yaw) * 0.15,
+          L.pos.y + 0.55,
+          L.pos.z - Math.cos(L.yaw) * 0.15,
+          0xffb35c, 1, 1.8
+        );
+      }
+    } else if (L.grounded) {
+      L.jetpackFuel = Math.min(1, L.jetpackFuel + dt * 2.4);
+    }
+
+    // --- zıplama: coyote time + tampon + değişken yükseklik ---
+    if (this.jumpBuffer > 0 && L.coyote > 0 && !sliding) {
+      L.vel.y = 9.6;
+      L.grounded = false;
+      L.coyote = 0;
+      this.jumpBuffer = 0;
+      L.landDip = Math.min(L.landDip, 0.04);
+      const spark = new THREE.Mesh(
+        new THREE.SphereGeometry(0.13, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0xffd700, transparent: true, opacity: 0.85, depthWrite: false })
+      );
       spark.position.copy(L.pos);
       this.scene.add(spark);
       this.fx.push({
         mesh: spark,
         ownGeo: true,
-        life: 0.3,
-        maxLife: 0.3,
+        life: 0.28,
+        maxLife: 0.28,
         vel: new THREE.Vector3(0, 1.5, 0),
-        grow: (t) => 1.5 + t * 2
+        grow: (t) => 1.4 + t * 2
       });
+      this.burst(L.pos.x, L.pos.y + 0.06, L.pos.z, 0xdfe8f2, 4, 2.4);
     }
 
-    // Dash: kisa sureli hiz patlamasi (X ve Z birlikte)
-    if (this.dashTimer > 0) this.dashTimer = Math.max(0, this.dashTimer - dt);
-    if (dashing) {
-      let dx = wx;
-      let dz = wz;
-      if (Math.hypot(dx, dz) < 0.01) {
-        dx = -Math.sin(this.camYaw);
-        dz = -Math.cos(this.camYaw);
-      }
-      const dMag = Math.hypot(dx, dz) || 1;
-      const dashSpeed = maxSpeed + 16;
-      L.vel.x = (dx / dMag) * dashSpeed;
-      L.vel.z = (dz / dMag) * dashSpeed;
-    }
+    // --- yerçekimi: yükselirken yumuşak, düşerken çevik ---
+    let gMul = 1;
+    if (L.vel.y > 0) gMul = jumpHeld ? 1 : 2.3;
+    else gMul = 1.28;
+    L.vel.y += this.gravity * gMul * dt;
+    L.vel.y = Math.max(-58, L.vel.y);
 
-    // Jetpack: yer cekimine karsi itki
-    if (jetpackThrust > 0) {
-      L.vel.y += jetpackThrust * dt;
-      L.vel.y = Math.min(L.vel.y, 14);
-      L.grounded = false;
-    }
-
-    L.vel.y += this.gravity * dt;
-    L.vel.y = Math.max(-60, L.vel.y); // Daha düşük hız limiti
+    const wasGrounded = L.grounded;
+    const vyBeforeLand = L.vel.y;
 
     L.pos.x += L.vel.x * dt;
     L.pos.z += L.vel.z * dt;
@@ -1583,13 +1702,25 @@ function assignCubeType(rnd) {
     L.pos.y += L.vel.y * dt;
     this.collideVertical(prevY);
 
+    // --- iniş tepkisi ---
+    if (!wasGrounded && L.grounded) {
+      const impact = clamp(-vyBeforeLand / 26, 0, 1);
+      if (impact > 0.12) {
+        L.landDip = Math.min(0.55, (L.landDip || 0) + impact * 0.55);
+        if (impact > 0.45) {
+          this.shake = Math.max(this.shake, impact * 0.16);
+          this.burst(L.pos.x, L.pos.y + 0.08, L.pos.z, 0xc9d4e0, Math.round(3 + impact * 6), 2.6);
+        }
+      }
+    }
+    L.landDip = Math.max(0, (L.landDip || 0) - dt * 1.9);
+
     L.speed = Math.hypot(L.vel.x, L.vel.z);
 
-    // damped oscillation: reduce angular jitter when near-zero speed
+    // --- yön: hareket ederken hıza, dururken kameraya döner ---
     if (L.speed > 0.6) {
-      L.yaw = Math.atan2(L.vel.x, L.vel.z);
+      L.yaw = lerpAngle(L.yaw, Math.atan2(L.vel.x, L.vel.z), 1 - Math.exp(-dt * 14));
     } else {
-      // smooth yaw towards camera direction with damping
       L.yaw = lerpAngle(L.yaw, this.camYaw + Math.PI, 1 - Math.exp(-dt * 8));
     }
 
@@ -1604,7 +1735,7 @@ function assignCubeType(rnd) {
     }
   }
 
-  // Horizontal collision - slide along walls
+  // Horizontal collision - slide along walls + küçük basamakları tırman
   collideHorizontal() {
     const L = this.local;
     const r = 0.42;
@@ -1617,6 +1748,16 @@ function assignCubeType(rnd) {
       const ox = o.w / 2 + r - Math.abs(dx);
       const oz = o.d / 2 + r - Math.abs(dz);
       if (ox <= 0 || oz <= 0) continue;
+
+      // Basamak tırmanma: alçak bir engelin üstüne çıkılabiliyorsa itmek
+      // yerine ayağı yukarı taşı (0.56 m'ye kadar).
+      const stepUp = top - L.pos.y;
+      if (L.grounded && L.vel.y <= 0.4 && stepUp > 0.02 && stepUp <= 0.56) {
+        L.pos.y = top + 0.015;
+        L.vel.y = Math.max(0, L.vel.y);
+        continue;
+      }
+
       if (ox < oz) L.pos.x += Math.sign(dx || 1) * ox;
       else L.pos.z += Math.sign(dz || 1) * oz;
     }
@@ -1694,6 +1835,10 @@ function assignCubeType(rnd) {
         firing: this.fireTimer > 0,
         hp: L.hp,
         alive: L.alive,
+        crouch: L.crouch,
+        sliding: L.slide > 0,
+        aiming: this.aim,
+        aimPitch: this.camPitch,
         camera: this.camera
       });
     }
@@ -1702,14 +1847,19 @@ function assignCubeType(rnd) {
 
     // kamera
     const L = this.local;
-    const target = this.tmp.set(L.pos.x, L.pos.y + 1.35, L.pos.z);
+    // yürüyüş salınımı: sadece yerde ve hareketliyken
+    const stride = L.grounded ? Math.min(1, L.speed / 7) : 0;
+    this.bobTime += dt * (2.4 + L.speed * 0.85) * (stride > 0.05 ? 1 : 0.15);
+    const bobY = Math.sin(this.bobTime * 2) * 0.035 * stride;
+    const bobX = Math.cos(this.bobTime) * 0.028 * stride;
+    const target = this.tmp.set(L.pos.x, L.pos.y + 1.38 - L.stance + bobY - (L.landDip || 0) * 0.6, L.pos.z);
     // Sag tik scope: kamera yaklasir + FOV daralir
     this.aim += (this.aimTarget - this.aim) * (1 - Math.exp(-dt * 12));
     // Nisanda kamera omuza kayar, karakter nisangahi kapatmaz
     const aimRightX = Math.cos(this.camYaw);
     const aimRightZ = -Math.sin(this.camYaw);
-    target.x += aimRightX * 0.75 * this.aim;
-    target.z += aimRightZ * 0.75 * this.aim;
+    target.x += aimRightX * (0.75 * this.aim + bobX);
+    target.z += aimRightZ * (0.75 * this.aim + bobX);
     target.y += 0.12 * this.aim;
     const dist = 6.6 - 1.3 * this.aim;
     const cp = Math.cos(this.camPitch);
@@ -1732,7 +1882,8 @@ function assignCubeType(rnd) {
       this.camera.position.z += (Math.random() - 0.5) * this.shake;
     }
 
-    const fov = 62 - (this.aim > 0.001 ? 26 * this.aim : 0);
+    const speedFov = clamp((L.speed - 6.1) * 1.4, 0, 5.5) + (L.dashing ? 3.5 : 0);
+    const fov = 62 - (this.aim > 0.001 ? 26 * this.aim : 0) + speedFov * (1 - this.aim);
     if (Math.abs(this.camera.fov - fov) > 0.01) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
@@ -1790,7 +1941,7 @@ function assignCubeType(rnd) {
     }
 
     // Movement dust particles when running on ground
-    if (L.grounded && L.speed > 3 && dt > 0.016) {
+    if (L.grounded && L.speed > 3 && dt > 0.016 && (L.slide > 0 || L.speed > 5.5)) {
       const dustCount = Math.floor((L.speed - 3) / 2);
       for (let d = 0; d < dustCount; d++) {
         const dustGeo = new THREE.BoxGeometry(0.1, 0.02, 0.1);

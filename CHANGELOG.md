@@ -3,6 +3,41 @@
 Tüm önemli değişiklikler burada. Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/),
 sürümleme: [SemVer](https://semver.org/lang/tr/).
 
+## [1.7.0] — 2026-11-26
+
+### Eklenenler
+- **Prosedürel doku motoru** (`public/js/textures.js`): zemin, duvar/blok,
+  sandık ve parlama dokuları canvas ile üretilip tema başına önbelleğe alınır.
+  Her tema kendi detayını taşır (neon panel derzleri + cıvata, kum dalgaları,
+  buz çatlakları, lav çatlakları, orman toprağı/çim, şeker şeritleri). Harita
+  değişiminde paylaşılan dokular imha edilmez.
+- **Katmanlı arena yapıları** (`public/js/structures.js` + `server/maps.js`):
+  her haritaya 2 kule (3 basamak + 2.1 m platform + köprü), sandık siperleri,
+  sütunlar ve bariyerler eklendi. Yapılar `obstacles` listesine girer; sunucu
+  kazma/küp yerleşimi ile istemci çarpışması aynı veriyi kullanır. Havada
+  duran platform/köprülerin altından geçilir, üstüne çıkılır; altları kazılabilir.
+
+### Geliştirilenler
+- **Fizik:** ivme/sürtünme ayrımı, hava kontrolü, coyote time (0.12 s), zıplama
+  tamponu (0.13 s), değişken zıplama yüksekliği (tuşu bırakınca kesilir),
+  0.56 m'ye kadar basamak tırmanma, çömelme (3.0 m/s) ve koşarken kayma
+  (10.6 m/s, 0.55 s), yakıtlı jetpack (2.4 s itki, yerde dolar), dash artık
+  basılı tutmakla değil tetiklemeyle ve 0.95 s bekleme süresiyle çalışır.
+- **Kamera:** çömelme/kayma yüksekliği, iniş sarsıntısı ve dip, yürüyüş
+  salınımı, koşu/dash FOV artışı.
+- **Karakter** (`public/js/character.js`): dirsek ve diz eklemli iskelet,
+  omuz/kalça zırhları, sırt çantası + jetpack alevleri, kask/vizör/kulaklık.
+  Yürüme döngüsünde diz kırılması, karşı kol salınımı, nişan pozisyonu (kamera
+  eğimini takip eder), kazma savurma, ateş tepmesi, iniş squash'ı, ölümde
+  devrilme, yüksekliğe göre küçülen gölge, vizör nabzı, gerçek zamanlı adım sesi.
+- Dokunmatik HUD: çömel (⬇) ve atıl (⚡) butonları; Shift çift basış = dash,
+  havada zıpla tuşunu tutmak = jetpack.
+
+### Düzeltilenler
+- Toplanan değerli küplerin parlama kutusu sahnede kalıyordu (hayalet küp).
+  Parlama artık küpün çocuğu; küp gizlenince birlikte kayboluyor.
+- Zemin karoları instanced renk + doku çakışması olmadan yeniden renklendirildi.
+
 ## [1.6.0] — 2026-11-26
 
 ### Eklenenler

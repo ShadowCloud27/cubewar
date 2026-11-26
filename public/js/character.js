@@ -157,74 +157,157 @@ export function createCharacter({
     opacity: 0.95
   });
 
-  // gövde
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.68, 0.36), skin);
-  torso.position.y = 1.3;
+  // --- gövde: göğüs / bel / kalça ayrı bloklar, konik siluet ---
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.48, 0.33), skin);
+  torso.position.y = 1.36;
   body.add(torso);
 
-  const chest = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.16, 0.06), glowMat);
-  chest.position.set(0, 1.38, 0.2);
+  const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.22, 0.37), skin);
+  chestPlate.position.y = 1.6;
+  body.add(chestPlate);
+
+  const chest = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, 0.04), glowMat);
+  chest.position.set(0, 1.52, 0.2);
   body.add(chest);
 
-  const hips = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.2, 0.34), joint);
-  hips.position.y = 0.94;
+  // omuz askıları / koşum
+  for (const side of [-1, 1]) {
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.34, 0.06), joint);
+    strap.position.set(side * 0.17, 1.45, 0.18);
+    strap.rotation.z = side * 0.16;
+    body.add(strap);
+  }
+
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.1, 0.36), joint);
+  belt.position.y = 1.11;
+  body.add(belt);
+
+  const hips = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.2, 0.32), joint);
+  hips.position.y = 1.0;
   body.add(hips);
 
-  // kafa
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.44, 0.42), skin);
-  head.position.y = 1.86;
+  // boyun + sırt çantası (jetpack iticileri)
+  const neck = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.1, 0.18), joint);
+  neck.position.y = 1.74;
+  body.add(neck);
+
+  const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.16), joint);
+  backpack.position.set(0, 1.42, -0.23);
+  body.add(backpack);
+  const packLights = [];
+  for (const side of [-1, 1]) {
+    const light = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.04), glowMat);
+    light.position.set(side * 0.12, 1.55, -0.32);
+    body.add(light);
+    packLights.push(light);
+  }
+
+  // jetpack alevleri (yalnızca itki sırasında görünür)
+  const flames = [];
+  for (const side of [-1, 1]) {
+    const flame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.1, 0.42, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffb35c, transparent: true, opacity: 0.85, depthWrite: false })
+    );
+    flame.rotation.x = Math.PI;
+    flame.position.set(side * 0.13, 1.02, -0.26);
+    flame.visible = false;
+    body.add(flame);
+    flames.push(flame);
+  }
+
+  // --- kafa: kask + vizör + kulaklık ---
+  const head = new THREE.Group();
+  head.position.y = 1.9;
   body.add(head);
 
+  const skull = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.4, 0.4), skin);
+  head.add(skull);
   const visor = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.03), glowMat);
-  visor.position.set(0, 1.9, 0.215);
-  body.add(visor);
+  visor.position.set(0, 0.02, 0.205);
+  head.add(visor);
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.09, 0.44), joint);
+  cap.position.y = 0.23;
+  head.add(cap);
+  const crest = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.3), glowMat);
+  crest.position.set(0, 0.3, -0.02);
+  head.add(crest);
+  for (const side of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.14), joint);
+    ear.position.set(side * 0.24, 0.02, 0);
+    head.add(ear);
+  }
 
-  const cap = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.08, 0.44), joint);
-  cap.position.y = 2.08;
-  body.add(cap);
-
-  // kollar (omuz pivotu)
+  // --- kollar: omuz → dirsek → eldiven ---
   const arms = [];
   for (const side of [-1, 1]) {
     const pivot = new THREE.Group();
-    pivot.position.set(side * 0.43, 1.56, 0);
-    const upper = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.56, 0.2), skin);
-    upper.position.y = -0.28;
+    pivot.position.set(side * 0.41, 1.61, 0);
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.15, 0.27), joint);
+    pad.position.y = 0.02;
+    pivot.add(pad);
+    const upper = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.3, 0.19), skin);
+    upper.position.y = -0.17;
     pivot.add(upper);
-    const glove = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.22), joint);
-    glove.position.y = -0.58;
-    pivot.add(glove);
+    const elbow = new THREE.Group();
+    elbow.position.y = -0.32;
+    const fore = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.26, 0.17), skin);
+    fore.position.y = -0.13;
+    elbow.add(fore);
+    const glove = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.15, 0.21), joint);
+    glove.position.y = -0.3;
+    elbow.add(glove);
+    pivot.add(elbow);
     body.add(pivot);
-    // Daha yumuşak spring for arms
-    arms.push({ pivot, side, spring: new Spring(0, 200, 25) });
+    arms.push({
+      pivot,
+      elbow,
+      side,
+      spring: new Spring(0, 190, 22),
+      elbowSpring: new Spring(0, 210, 24)
+    });
   }
   const rightArm = arms[1];
 
-  // eller
+  // eller (silah tutamağı sağ dirseğe bağlı)
   const hand = new THREE.Group();
-  hand.position.y = -0.62;
-  rightArm.pivot.add(hand);
+  hand.position.y = -0.34;
+  rightArm.elbow.add(hand);
 
-  // bacaklar - daha gerçekçi hareket için iyileştirilmiş spring'ler
+  // --- bacaklar: kalça → diz → ayak ---
   const legs = [];
   for (const side of [-1, 1]) {
     const pivot = new THREE.Group();
-    pivot.position.set(side * 0.17, 0.92, 0);
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.72, 0.26), skin);
-    leg.position.y = -0.36;
-    pivot.add(leg);
-    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.16, 0.34), joint);
-    foot.position.set(0, -0.76, 0.05);
-    pivot.add(foot);
+    pivot.position.set(side * 0.15, 1.0, 0);
+    const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.4, 0.22), skin);
+    thigh.position.y = -0.2;
+    pivot.add(thigh);
+    const knee = new THREE.Group();
+    knee.position.y = -0.4;
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.1, 0.14), joint);
+    pad.position.set(0, 0, 0.07);
+    knee.add(pad);
+    const shin = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.38, 0.2), skin);
+    shin.position.y = -0.2;
+    knee.add(shin);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.13, 0.32), joint);
+    foot.position.set(0, -0.44, 0.05);
+    knee.add(foot);
+    pivot.add(knee);
     body.add(pivot);
-    // Daha hassas kontrol için spring parametreleri
-    legs.push({ pivot, side, spring: new Spring(0, 220, 25) });
+    legs.push({
+      pivot,
+      knee,
+      side,
+      spring: new Spring(0, 220, 24),
+      kneeSpring: new Spring(0, 240, 26)
+    });
   }
 
-  // temas gölgesi
+  // temas gölgesi (yumuşak kenarlı)
   const shadow = new THREE.Mesh(
-    new THREE.CircleGeometry(0.55, 18),
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false })
+    new THREE.CircleGeometry(0.58, 24),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false })
   );
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.02;
@@ -436,35 +519,25 @@ export function createCharacter({
 
   const state = {
     phase: 0,
-    squash: new Spring(0, 240, 18),
+    clock: 0,
+    squash: new Spring(0, 260, 18),
     lean: new Spring(0, 120, 14),
     bob: 0,
     wasGrounded: true,
-    isHurt: 0,
+    lastVy: 0,
+    hurt: 0,
     lastHp: 100,
     recoil: new Spring(0, 300, 16),
     breath: 0,
-    // Yeni: dönüş smoothing
     turnSmooth: 0,
-    // Silah animationları
-    aimLean: 0,
-    // Ses durumu
-    footstepTimer: 0
+    aimBlend: 0,
+    death: 0,
+    stepTimer: 0
   };
-
-  // Düzenli adım sesi için yardımcı fonksiyon
-  function playFootstepIfNeeded(speed, grounded) {
-    state.footstepTimer -= 0.016;
-    if (grounded && speed > 3 && state.footstepTimer <= 0) {
-      soundManager.play('footstep', { volume: 0.3 });
-      state.footstepTimer = 0.3;
-    }
-  }
 
   function update(dt, opts) {
     const {
       speed = 0,
-      maxSpeed = 9,
       grounded = true,
       vy = 0,
       moving = false,
@@ -476,172 +549,187 @@ export function createCharacter({
       firing = false,
       hp = 100,
       camera = null,
-      alive = true
+      alive = true,
+      crouch = false,
+      sliding = false,
+      aiming = 0,
+      aimPitch = 0
     } = opts || {};
 
-    const run = Math.min(1, speed / 6.4);
-    const wasMoving = moving;
-    state.phase += dt * (3 + run * 7) * (moving ? 1 : 0.18);
-
+    state.clock += dt;
+    const run = Math.min(1.2, speed / 7.0);
     const air = !grounded;
-    // Duruş pozlari (dash/jetpack/kazma/ates) gecikmesiz uygulanir
-    const poseLock = jetpack || dashing || digging || firing;
-    // Tepme / sarsinti yayi (ates ve hasar aninda)
+    state.phase += dt * (3.4 + run * 8.6) * (moving ? 1 : grounded ? 0.2 : 0.1);
+    state.breath += dt * (moving ? 2.6 : 1.4);
+
+    // Tepme yayı: ateş ve hasar aynı kanalı besler
     state.recoil.target = 0;
     const recoil = state.recoil.update(dt);
-    // Enhanced leg animation with better foot planting
-    for (const leg of legs) {
-      let targetAngle;
-      if (jetpack) {
-        // Jetpack: bacaklar asagi toplanir, hafifTitreşim
-        targetAngle = leg.side * 0.12 + Math.sin(state.phase * 24) * 0.02;
-      } else if (dashing) {
-        // Dash: bacaklar geriye savrulur
-        targetAngle = leg.side > 0 ? -0.62 : -0.36;
-      } else if (air) {
-        // Ziplarken toplan, duserken bacaklari uzat
-        targetAngle = vy > 0 ? (leg.side > 0 ? 0.72 : -0.5) : (leg.side > 0 ? 0.34 : -0.18);
-      } else if (building) {
-        targetAngle = 0;
-      } else if (moving) {
-        // Normal yürüme salınımı: sağ/sol bacak zıt fazda ileri-geri sallanır.
-        // Daha iyiye iyileştirilmiş animation
-        targetAngle = Math.sin(state.phase + (leg.side > 0 ? 0 : Math.PI)) * 0.95 * run;
-      } else {
-        // Durağan: bacakları neutral pozisyona geri (damped)
-        targetAngle = 0;
-      }
-      // Yay zaten yumuşatıyor; hedefi ayrıca filtrelemek salınımı sönümlüyordu.
-      leg.spring.target = targetAngle;
-      const legSwing = leg.spring.update(dt);
-      leg.pivot.rotation.x = poseLock ? lerp(legSwing, targetAngle, 0.6) : legSwing;
-      // Foot roll with better natural motion
-      if (moving) {
-        // Subtle foot roll proportional to speed
-        leg.pivot.rotation.z = leg.side * (0.08 + run * 0.07 + Math.sin(state.phase * 2.5) * 0.02);
-      } else {
-        // Subtle rest motion when standing
-        leg.pivot.rotation.z = leg.side * (0.06 + Math.sin(state.phase * 4) * 0.02);
-      }
-    }
 
-    for (const arm of arms) {
-      let targetAngle;
-      if (jetpack) {
-        // Jetpack: kollar yukari, denge icin hafifTitreşim
-        targetAngle = -1.3 + Math.sin(state.phase * 12 + arm.side) * 0.06;
-      } else if (dashing) {
-        // Dash: kollar geriye
-        targetAngle = 0.85;
-      } else if (digging) {
-        // Kazma: kollar sirayla iner-kalkar
-        targetAngle = -0.9 + Math.sin(state.phase * 9 + (arm.side > 0 ? Math.PI : 0)) * 0.75;
-      } else if (firing && arm.side > 0) {
-        // Ates: nisanci kolu one/yukselir - DÜZELTME: Silah yoksa da kol hareket eder
-        targetAngle = -1.4;
-      } else if (building) {
-        // Build pose - arms raised with subtle animation
-        targetAngle = -1.15 + Math.sin(state.phase * 1.5) * 0.05;
-      } else if (air) {
-        // Jump pose - arms up for balance, natural position
-        targetAngle = -0.75;
-      } else if (moving) {
-        // Walking arm swing with better rhythm
-        const walkPhase = state.phase % (Math.PI * 2);
-        targetAngle = Math.sin(walkPhase + (arm.side > 0 ? Math.PI : 0)) * 0.65 * run;
-      } else if (arm.side > 0 && heldItem) {
-        // Holding weapon - arm extends with natural movement
-        targetAngle = -0.5 + Math.sin(state.phase * 1.2) * 0.03;
-      } else {
-        // Rest at natural hang with damped return
-        targetAngle = Math.sin(state.phase * 1.6) * 0.04 - 0.05;
-      }
-      // Yay zaten yumuşatıyor; hedefi ayrıca filtrelemek kolları geciktiriyordu.
-      arm.spring.target = targetAngle;
-      const armSwing = arm.spring.update(dt);
-      // DÜZELTME: Silah yokken fırınca kolun havaya kalkması
-      const hasWeapon = heldItem !== null;
-      arm.pivot.rotation.x =
-        (poseLock ? lerp(armSwing, targetAngle, 0.6) : armSwing) + (arm.side > 0 ? recoil * 0.4 : 0) + (firing && !hasWeapon ? 0.8 : 0);
-      // Natural arm swing with subtle twist
-      if (moving) {
-        arm.pivot.rotation.z = arm.side * (0.1 + run * 0.08 + Math.sin(state.phase * 2.2) * 0.03);
-      } else {
-        arm.pivot.rotation.z = arm.side * (0.08 + Math.sin(state.phase * 3.5) * 0.02);
-      }
+    if (hp < state.lastHp - 0.5) {
+      state.recoil.vel += 3.0;
+      state.hurt = Math.min(1, state.hurt + 0.6);
     }
+    state.lastHp = hp;
+    state.hurt = Math.max(0, state.hurt - dt * 2.4);
 
-    // iniş yayı + koşu sallanması
-    if (grounded && !state.wasGrounded && vy < -3) {
-      state.squash.vel = Math.min(3, -vy * 0.18);
+    // --- iniş: hız tabanlı squash, yükselişte toparlan ---
+    if (grounded && !state.wasGrounded) {
+      const impact = clamp(-state.lastVy / 22, 0, 1.3);
+      if (impact > 0.08) state.squash.vel = Math.max(state.squash.vel, impact * 5.2);
     }
     state.wasGrounded = grounded;
+    state.lastVy = vy;
     state.squash.target = 0;
     const squash = state.squash.update(dt);
 
-    if (dashing) state.lean.target = 0.46;
-    else if (digging) state.lean.target = 0.3;
-    else if (jetpack) state.lean.target = -0.08;
-    else state.lean.target = grounded ? Math.min(0.22, speed * 0.02) : 0.08;
+    // --- nişan alma karışımı: silah hazır / tam nişan / koşu ---
+    const aimWant = digging ? 0.75 : firing || aiming > 0.3 ? 1 : moving && speed > 3 ? 0.12 : 0.38;
+    state.aimBlend += (aimWant - state.aimBlend) * (1 - Math.exp(-dt * 8));
+    const aim = state.aimBlend;
+    const pitch = clamp(aimPitch, -0.9, 0.9);
+
+    // --- bacaklar: adım döngüsü + diz kırılması ---
+    for (const leg of legs) {
+      const ph = state.phase + (leg.side > 0 ? 0 : Math.PI);
+      let hip;
+      let kneeBend;
+      if (sliding) {
+        hip = leg.side > 0 ? -0.85 : 0.35;
+        kneeBend = leg.side > 0 ? 1.15 : 0.5;
+      } else if (jetpack) {
+        hip = 0.28 + Math.sin(state.phase * 18 + leg.side) * 0.04;
+        kneeBend = 0.85;
+      } else if (air) {
+        hip = vy > 0 ? -0.5 + leg.side * 0.06 : 0.22 + leg.side * 0.05;
+        kneeBend = vy > 0 ? 1.0 : 0.4;
+      } else if (crouch) {
+        hip = 0.85;
+        kneeBend = 1.5;
+      } else if (moving) {
+        hip = Math.sin(ph) * (0.5 + run * 0.36);
+        // diz sadece bacağı ileri taşırken kırılır (yerden kaldırma)
+        kneeBend = Math.max(0, Math.sin(ph - 1.1)) * (0.65 + run * 0.6);
+      } else {
+        hip = Math.sin(state.breath * 1.1 + leg.side) * 0.015;
+        kneeBend = 0.05;
+      }
+      leg.spring.target = hip;
+      leg.kneeSpring.target = kneeBend;
+      leg.pivot.rotation.x = leg.spring.update(dt);
+      leg.knee.rotation.x = leg.kneeSpring.update(dt);
+      leg.pivot.rotation.z = leg.side * (0.055 + (crouch ? 0.09 : 0) + run * 0.03);
+    }
+
+    // --- kollar: karşı salınım, nişanda ileri, kazmada savurma ---
+    for (const arm of arms) {
+      const ph = state.phase + (arm.side > 0 ? Math.PI : 0);
+      let shoulder;
+      let elbow;
+      if (digging) {
+        shoulder = -0.75 + Math.sin(state.phase * 8 + (arm.side > 0 ? 0 : Math.PI)) * 0.8;
+        elbow = 0.45 + Math.max(0, Math.sin(state.phase * 8)) * 0.35;
+      } else if (jetpack) {
+        shoulder = -1.45 + Math.sin(state.phase * 20 + arm.side) * 0.05;
+        elbow = 0.55;
+      } else if (dashing) {
+        shoulder = 0.7;
+        elbow = 0.35;
+      } else if (arm.side > 0) {
+        // sağ kol: silahı nişan yönüne çevir
+        const aimed = -Math.PI / 2 + pitch;
+        const relaxed = -0.55;
+        shoulder = lerp(relaxed, aimed, aim) + recoil * 0.3 + Math.sin(ph) * 0.35 * run * (1 - aim);
+        elbow = lerp(0.55, 0.08, aim) + Math.max(0, Math.sin(ph)) * 0.18 * (1 - aim);
+      } else if (aim > 0.4) {
+        // sol kol: silahı destekler
+        shoulder = -1.05 + pitch * 0.5;
+        elbow = 0.85;
+      } else {
+        shoulder = Math.sin(ph) * 0.55 * run - 0.06;
+        elbow = 0.22 + Math.abs(Math.sin(ph)) * 0.22 * run;
+      }
+      if (building && !digging) {
+        shoulder = -1.2 + Math.sin(state.phase * 1.6 + arm.side) * 0.06;
+        elbow = 0.5;
+      }
+      if (crouch && !digging) {
+        shoulder += 0.35;
+        elbow += 0.3;
+      }
+      arm.spring.target = shoulder;
+      arm.elbowSpring.target = elbow;
+      arm.pivot.rotation.x = arm.spring.update(dt);
+      arm.elbow.rotation.x = arm.elbowSpring.update(dt);
+      arm.pivot.rotation.z = arm.side * (0.085 + (crouch ? 0.05 : 0) + Math.sin(state.phase * 2.2) * 0.02 * run);
+    }
+
+    // --- gövde: eğilme, squash, nefes, ölüm devrilmesi ---
+    if (dashing) state.lean.target = 0.4;
+    else if (digging) state.lean.target = 0.26;
+    else if (jetpack) state.lean.target = -0.06;
+    else if (sliding) state.lean.target = 0.5;
+    else state.lean.target = grounded ? Math.min(0.2, speed * 0.02) : 0.08;
     const lean = state.lean.update(dt);
 
-    // hareket bobi: yürürken daha fluide
-    state.bob += dt * (4 + run * 8) * (moving ? 1 : 0.5);
-    const bobY = grounded ? Math.abs(Math.sin(state.bob)) * 0.045 * run : 0;
+    state.bob += dt * (4 + run * 8) * (moving ? 1 : 0.4);
+    const bobY = grounded ? Math.abs(Math.sin(state.bob)) * 0.05 * run : 0;
+    const sway = moving || !grounded ? 0 : Math.sin(state.breath * 0.9) * 0.02;
 
-    // vücut ölçekleme ve pozisyonu
-    const squashFactor = squash * 0.35;
-    // Hasar alinca bir kere geri tep
-    if (hp < state.lastHp - 0.5) {
-      state.recoil.vel += 3.2;
-      state.isHurt = Math.min(1, state.isHurt + 0.5);
-    }
-    state.lastHp = hp;
-    // Nefes / dinlenme animasyonu
-    state.breath += dt * (moving ? 2.6 : 1.5);
-    const breathe = moving || !grounded ? 0 : Math.sin(state.breath * 1.7) * 0.012;
-    body.scale.set(1 + squashFactor + breathe, 1 - squashFactor * 1.4 + breathe * 0.6, 1 + squashFactor + breathe);
-    body.position.y =
-      bobY - Math.max(0, squash) * 0.12 + (jetpack ? Math.sin(state.phase * 26) * 0.012 : 0);
-    body.rotation.x = lean - recoil * 0.16;
-    // DÜZELTME: Daha yavaş, daha gerçekçi dönüş
-    // Turn smoothing - karakter bir yönde baktığında yavaşça döner
+    state.death += ((alive ? 0 : 1) - state.death) * (1 - Math.exp(-dt * (alive ? 8 : 4)));
+    const squashFactor = squash * 0.3;
+    const breathe = moving || !grounded ? 0 : Math.sin(state.breath * 1.7) * 0.01;
+    body.scale.set(1 + squashFactor + breathe, 1 - squashFactor * 1.5 + breathe * 0.6, 1 + squashFactor + breathe);
+    body.position.y = bobY - Math.max(0, squash) * 0.12 - crouch * 0.1 + state.death * 0.15;
+    body.rotation.z = sway + state.turnSmooth + state.death * 1.35;
+    body.rotation.x = lean - recoil * 0.14 + state.death * 0.2;
+
+    // yumuşak dönüş (animasyon amaçlı gövde salınımı)
     if (aimYaw !== 0) {
-      state.turnSmooth += aimYaw * 0.08 * dt;
-      state.turnSmooth = Math.max(-0.3, Math.min(0.3, state.turnSmooth));
-    }
-    body.rotation.z = state.turnSmooth;
-    body.rotation.x = lean - recoil * 0.16;
-    // Kafa: dururken etrafa bakinir, jetpack/hasar tepkisi
-    head.rotation.y = moving ? 0 : Math.sin(state.breath * 0.8) * 0.16;
-    head.rotation.x = (jetpack ? -0.18 : 0) + recoil * 0.1;
-    torso.rotation.x = -recoil * 0.06;
-
-    // **İMPACT Flash**: Hasar alındığında kısa shake
-    if (state.isHurt && state.isHurt < 0.2) {
-      head.rotation.z = Math.sin(state.phase * 10) * Math.max(0, 1 - state.isHurt * 5) * 0.3;
-    }
-    state.isHurt = Math.max(0, state.isHurt - dt / 0.1);
-
-    // **Landing Impact**: Zıplama sonuğı affects
-    if (!grounded && state.wasGrounded && vy > 2) {
-      state.squash.vel = Math.max(-3, state.squash.vel - 2);
+      state.turnSmooth += aimYaw * 0.05 * dt;
+      state.turnSmooth = Math.max(-0.18, Math.min(0.18, state.turnSmooth));
+    } else {
+      state.turnSmooth *= Math.max(0, 1 - dt * 3);
     }
 
-    // isim etiketi her zaman kameraya bakar (sprite otomatik)
-    label.position.y = 2.4;
+    // --- kafa: nişan yüksekliğini takip eder, dururken etrafa bakar ---
+    head.rotation.x = -pitch * 0.45 * aim + recoil * 0.08 + (jetpack ? -0.12 : 0) + (crouch ? 0.16 : 0);
+    head.rotation.y = moving ? 0 : Math.sin(state.breath * 0.7) * 0.18;
+    head.rotation.z = Math.sin(state.clock * 9) * state.hurt * 0.14;
+    torso.rotation.x = -recoil * 0.05;
 
-    // can barı
+    // --- jetpack alevleri ---
+    for (const flame of flames) {
+      flame.visible = jetpack && alive;
+      if (flame.visible) {
+        const flick = 0.75 + Math.random() * 0.6;
+        flame.scale.set(0.85 + Math.random() * 0.3, flick, 0.85 + Math.random() * 0.3);
+        flame.material.opacity = 0.6 + Math.random() * 0.35;
+      }
+    }
+    for (const light of packLights) light.material.emissiveIntensity = jetpack ? 1.8 : 0.9;
+
+    // vizör nabzı
+    glowMat.emissiveIntensity = 0.95 + Math.sin(state.clock * 3.1) * 0.22 + (firing ? 0.6 : 0);
+
+    // --- can barı / etiket ---
     const showHp = hp < 99.5 && alive;
     hpGroup.visible = showHp;
     if (showHp) {
       hpFill.scale.x = Math.max(0.001, hp / 100);
       hpFill.material.color.setHex(hp > 55 ? 0x6ee7a8 : hp > 25 ? 0xffcf5c : 0xff4d6d);
       if (camera) hpGroup.quaternion.copy(camera.quaternion);
-      hpGroup.position.y = 2.18;
+      hpGroup.position.y = 2.32;
     }
 
-    // namlu ışığı
+    // --- adım sesi ---
+    state.stepTimer -= dt;
+    if (grounded && moving && speed > 2.4 && state.stepTimer <= 0) {
+      soundManager.play('footstep', { volume: 0.28 });
+      state.stepTimer = Math.max(0.24, 0.52 - speed * 0.028);
+    }
+
+    // --- namlu ışığı ---
     if (heldItem) {
       const muzzle = heldItem.getObjectByName('muzzle');
       if (muzzle) {
@@ -654,10 +742,16 @@ export function createCharacter({
           muzzle.scale.setScalar(1);
         }
       }
+      heldItem.position.z = 0.1 + recoil * 0.12;
     }
 
-    shadow.material.opacity = grounded ? 0.32 : 0.14;
-    shadow.position.y = -group.position.y + 0.03;
+    // --- gölge: yükseldikçe küçülür ve solar ---
+    const altitude = Math.max(0, group.position.y);
+    shadow.position.y = -altitude + 0.03;
+    shadow.scale.setScalar(clamp(1 - altitude * 0.06, 0.45, 1));
+    shadow.material.opacity = (grounded ? 0.3 : 0.16) * clamp(1 - altitude * 0.25, 0, 1);
+
+    label.position.y = 2.42;
   }
 
   function setColor(hex) {
@@ -702,6 +796,10 @@ export function createCharacter({
 // Linear interpolation for smooth damping
 function lerp(a, b, t) {
   return a + (b - a) * t;
+}
+
+function clamp(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
 }
 
 function roundedRect(ctx, x, y, w, h, r) {

@@ -572,6 +572,156 @@ export const MAPS = [
   }
 ];
 
+// ---------------------------------------------------------------------------
+// Arena yapıları.
+// Her haritaya deterministik olarak tırmanılabilir katmanlar ekler:
+//   - 2 kule: basamaklarla çıkılan 2.1 m platform + merkeze uzanan köprü
+//   - 4 sandık siperi, 2 sütun, 4 bariyer
+// Yapılar `obstacles` listesine girer; böylece hem istemci çarpışması hem
+// sunucudaki kazma/küp yerleşimi aynı veriyi kullanır.
+// y > 0.5 olan kutular havada durur (altından geçilebilir, üstüne çıkılır).
+// ---------------------------------------------------------------------------
+
+function overlaps(a, b, pad = 0) {
+  return Math.abs(a.x - b.x) < a.w / 2 + b.w / 2 + pad &&
+    Math.abs(a.z - b.z) < a.d / 2 + b.d / 2 + pad;
+}
+
+// Bir yapı parçası haritanın mevcut engelleriyle çakışıyor mu?
+// (Kule parçaları bilerek birbirine değdiği için listeyi kontrol etmez.)
+function towerFits(map, box, keepOut = 0.6) {
+  if (Math.hypot(box.x, box.z) > map.radius - Math.max(box.w, box.d) * 0.7) return false;
+  if (Math.hypot(box.x, box.z - 8) < 4.2 + Math.max(box.w, box.d) * 0.5) return false;
+  for (const o of map.obstacles || []) {
+    if ((o.y || 0) > 0.5) continue;
+    if (overlaps(box, o, keepOut)) return false;
+  }
+  return true;
+}
+
+function structureFits(map, list, x, z, w, d, keepOut = 1.1) {
+  if (Math.hypot(x, z) > map.radius - Math.max(w, d) * 0.8) return false;
+  // doğma noktası çevresi açık kalsın
+  if (Math.hypot(x - 0, z - 8) < 4.5 + Math.max(w, d) * 0.5) return false;
+  for (const o of [...(map.obstacles || []), ...list]) {
+    if ((o.y || 0) > 0.5) continue;
+    if (Math.abs(x - o.x) < o.w / 2 + w / 2 + keepOut && Math.abs(z - o.z) < o.d / 2 + d / 2 + keepOut) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function tryTower(map, list, cx, cz) {
+  const R = map.radius;
+  const PW = 4.6;
+  const PY = 1.65;
+  const xAxis = Math.abs(cz) < 0.001;
+  const sign = Math.abs(xAxis ? cx : cz) > 0.001 ? Math.sign(xAxis ? cx : cz) : 1;
+  const platform = { x: round2(cx), z: round2(cz), w: PW, d: PW, h: 0.45, y: PY, kind: 'platform' };
+  if (!towerFits(map, platform, 0.9)) return false;
+
+  // Basamaklar platformun dışa bakan yüzünden uzağa doğru iner:
+  // en yakın basamak 1.65 m, en uzak 0.55 m. Böylece dışarıdan yürüyerek
+  // üç adımda 2.1 m'lik platform üstüne çıkılır. Üçü de sığmazsa kule kurulmaz.
+  const steps = [];
+  for (let i = 1; i <= 3; i++) {
+    const off = PW / 2 + (i - 0.5) * 1.3;
+    const step = xAxis
+      ? { x: round2(cx + sign * off), z: round2(cz), w: 1.3, d: 2.6, h: round2(0.55 * (4 - i)), kind: 'step' }
+      : { x: round2(cx), z: round2(cz + sign * off), w: 2.6, d: 1.3, h: round2(0.55 * (4 - i)), kind: 'step' };
+    if (!towerFits(map, step, 0.3)) return false;
+    steps.push(step);
+  }
+
+  list.push(platform, ...steps);
+
+  // Platformdan dışa/merkeze uzanan köprü (üstünden yürünür, altından geçilir).
+  // Sığmayan yön atlanır; merkez yolu kapalıysa yana doğru deniyor.
+  const dirs = [];
+  if (Math.abs(cx) >= Math.abs(cz)) {
+    if (Math.abs(cx) > 0.01) dirs.push([-Math.sign(cx), 0]);
+    dirs.push([0, 1], [0, -1]);
+  } else {
+    if (Math.abs(cz) > 0.01) dirs.push([0, -Math.sign(cz)]);
+    dirs.push([1, 0], [-1, 0]);
+  }
+  let bridged = false;
+  for (const len of [Math.min(9, R * 0.2), 6]) {
+    for (const [dx, dz] of dirs) {
+      const bridge = dx
+        ? { x: round2(cx + dx * (PW / 2 + len / 2)), z: round2(cz), w: round2(len), d: 2.2, h: 0.35, y: round2(PY + 0.45), kind: 'catwalk' }
+        : { x: round2(cx), z: round2(cz + dz * (PW / 2 + len / 2)), w: 2.2, d: round2(len), h: 0.35, y: round2(PY + 0.45), kind: 'catwalk' };
+      // Köprü platforma bitişik olacağı için kendi kule parçalarıyla
+      // "çakışma" testi yapılmaz; yalnızca haritanın asıl engelleri kontrol edilir.
+      if (towerFits(map, bridge, 0.5)) {
+        list.push(bridge);
+        bridged = true;
+        break;
+      }
+    }
+    if (bridged) break;
+  }
+  return true;
+}
+
+function addStructures(map) {
+  const list = [];
+  const R = map.radius;
+
+  // Kuleler için sırayla aday konum dene; ilk iki uygun yer kullanılır.
+  // Yarıçap birkaç değerde denenir çünkü bazı haritalarda tam 0.46R'de
+  // mevcut bir engel var, biraz içeride/dışarıda yer açılıyor.
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.72, 0.72], [-0.72, 0.72], [0.72, -0.72], [-0.72, -0.72]];
+  let towers = 0;
+  for (const scale of [0.46, 0.48, 0.42, 0.4, 0.52, 0.36]) {
+    for (const [ux, uz] of dirs) {
+      if (towers >= 2) break;
+      // yön vektörü birim değilse (çaprazlar) normalize et
+      const len = Math.hypot(ux, uz) || 1;
+      if (tryTower(map, list, round2(R * scale * ux / len), round2(R * scale * uz / len))) towers++;
+    }
+    if (towers >= 2) break;
+  }
+
+  // sandık siperleri (çapraz köşeler)
+  for (const [sx, sz] of [[0.3, 0.34], [-0.3, -0.34], [0.34, -0.3], [-0.34, 0.3]]) {
+    const x = round2(R * sx);
+    const z = round2(R * sz);
+    if (structureFits(map, list, x, z, 2.2, 2.2, 1.2)) {
+      list.push({ x, z, w: 2.2, d: 2.2, h: 1.7, kind: 'crate' });
+    }
+  }
+
+  // sütunlar: orta hatta yüksek görüş kırıcılar
+  for (const [sx, sz] of [[0.16, 0.5], [-0.16, -0.5]]) {
+    const x = round2(R * sx);
+    const z = round2(R * sz);
+    if (structureFits(map, list, x, z, 1.5, 1.5, 1.2)) {
+      list.push({ x, z, w: 1.5, d: 1.5, h: 5.2, kind: 'pillar' });
+    }
+  }
+
+  // alçak bariyerler
+  for (const [sx, sz, rot] of [[0.62, 0.18, 1], [-0.62, -0.18, 1], [0.18, -0.62, 0], [-0.18, 0.62, 0]]) {
+    const x = round2(R * sx);
+    const z = round2(R * sz);
+    const w = rot ? 3.4 : 0.7;
+    const d = rot ? 0.7 : 3.4;
+    if (structureFits(map, list, x, z, w, d, 1.1)) {
+      list.push({ x, z, w, d, h: 1.15, kind: 'barrier' });
+    }
+  }
+
+  return list;
+}
+
+const round2 = (v) => Math.round(v * 100) / 100;
+
+for (const map of MAPS) {
+  map.obstacles = [...map.obstacles, ...addStructures(map)];
+}
+
 function mapById(id) {
   for (const m of MAPS) {
     if (m.id === id) return m;
@@ -616,6 +766,8 @@ function groundCell(map, i, j) {
   const { x, z } = groundCenter(i, j);
   if (Math.hypot(x, z) > map.radius - GROUND.tile * 0.65) return null;
   for (const o of map.obstacles || []) {
+    // Havada duran platform/köprülerin altı kazılabilir kalsın.
+    if ((o.y || 0) > 0.5) continue;
     if (Math.abs(x - o.x) < o.w / 2 + GROUND.tile * 0.45 &&
         Math.abs(z - o.z) < o.d / 2 + GROUND.tile * 0.45) return null;
   }
@@ -655,6 +807,7 @@ function genCubes(map) {
     // Engellere çarpma kontrolü (basit kontrol)
     let tooClose = false;
     for (const obs of map.obstacles) {
+      if ((obs.y || 0) > 0.5) continue;
       const dx = Math.abs(x - obs.x);
       const dz = Math.abs(z - obs.z);
       if (dx < obs.w / 2 + 2 && dz < obs.d / 2 + 2) {

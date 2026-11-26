@@ -911,8 +911,8 @@ input::placeholder {
   right: 18px;
   bottom: calc(78px + var(--safe-bottom));
   display: grid;
-  grid-template-columns: 62px 68px;
-  grid-template-rows: 62px 68px;
+  grid-template-columns: 56px 56px 74px;
+  grid-template-rows: 62px 74px;
   gap: 8px;
   place-items: center;
   justify-items: end;
@@ -960,16 +960,19 @@ input::placeholder {
 }
 
 .btn.round.small {
-  width: 56px;
-  height: 56px;
+  width: 52px;
+  height: 52px;
   font-size: 9px;
-  grid-column: 1;
-  grid-row: 1;
-  justify-self: start;
+  justify-self: center;
 }
 
+/* v1.7 dokunmatik yerleşimi: çömel / atıl / kaz solda, zıpla / ateş sağda */
+.controls [data-act="crouch"] { grid-column: 1; grid-row: 1; }
+.controls [data-act="dash"] { grid-column: 1; grid-row: 2; }
+.controls [data-act="pickup"] { grid-column: 2; grid-row: 2; }
+
 .btn.round.fire {
-  grid-column: 2;
+  grid-column: 3;
   grid-row: 2;
   width: 74px;
   height: 74px;
@@ -980,7 +983,7 @@ input::placeholder {
 }
 
 .controls [data-act="jump"] {
-  grid-column: 2;
+  grid-column: 3;
   grid-row: 1;
   width: 60px;
   height: 60px;

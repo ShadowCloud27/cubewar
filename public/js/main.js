@@ -52,6 +52,9 @@ const app = {
   firing: false,
   aiming: false,
   jumpHeld: false,
+  dashPressed: false,
+  crouchHeld: false,
+  lastShiftTap: 0,
   activeIndex: 0,
   invSig: '',
   nextMine: 0,
@@ -565,13 +568,22 @@ function currentInput() {
     wz += fwdZ * stick.y + rightZ * stick.x;
   }
 
+  const shift = !!(keys.ShiftLeft || keys.ShiftRight);
+  const grounded = !world || world.local.grounded;
+  const jumpHeld = !!(keys.Space || app.jumpHeld);
+  const dashPressed = app.dashPressed;
+  app.dashPressed = false;
+
   return {
     wx,
     wz,
-    jump: !!(keys.Space || app.jumpHeld),
-    sprint: !!(keys.ShiftLeft || keys.ShiftRight),
-    dash: !!(keys.ShiftLeft || keys.ShiftRight),
-    jetpack: !!(keys.ShiftLeft || keys.ShiftRight) && world && !world.local.grounded
+    jump: jumpHeld,
+    sprint: shift,
+    // Dash artık basılı tutmayla değil tek kullanımlık tetiklemeyle çalışır.
+    dashPressed,
+    crouch: !!(keys.ControlLeft || keys.ControlRight || keys.KeyC || app.crouchHeld),
+    // Shift (veya mobilde zıpla tuşunu havada basılı tutmak) jetpack açar.
+    jetpack: !grounded && (shift || jumpHeld)
   };
 }
 
@@ -741,6 +753,12 @@ function bindKeys() {
     if (e.code === 'Space') {
       app.jumpHeld = true;
       e.preventDefault();
+    }
+    if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) {
+      // Çift Shift = dash; tek basış sprint/jetpack olarak kalır.
+      const now = performance.now();
+      if (now - (app.lastShiftTap || 0) < 300) app.dashPressed = true;
+      app.lastShiftTap = now;
     }
   });
 
@@ -1297,6 +1315,8 @@ function bindHud() {
         sendFire();
       }
       if (act === 'pickup') beginMining();
+      if (act === 'dash') app.dashPressed = true;
+      if (act === 'crouch') app.crouchHeld = true;
       haptic();
     };
     const up = (e) => {
@@ -1305,6 +1325,7 @@ function bindHud() {
       if (act === 'jump') app.jumpHeld = false;
       if (act === 'fire') app.firing = false;
       if (act === 'pickup') endMining();
+      if (act === 'crouch') app.crouchHeld = false;
     };
     btn.addEventListener('pointerdown', down);
     btn.addEventListener('pointerup', up);
