@@ -1,0 +1,70 @@
+# CUBEWAR — HANDOFF
+
+## Durum (2026-11-26, v1.5.0)
+
+- **Son canlı sürüm: YOK.** Bu çalışma ortamında git remote, GitHub tokeni ve
+  Render erişimi bulunmadığı için yayın yapılmadı. Depo yerel olarak hazır.
+- **Yerel olarak çalışıyor ve test edildi:**
+  - `npm test` → 16/16
+  - `PORT=3000 node server/index.js` + `CW_WS_URL=ws://127.0.0.1:3000/ws node test/smoke.mjs` → 28/28
+  - Cloud browser'da gerçek sayfa: oda oluşturma, maç başlatma, kazma, kısmi
+    üretim (%30 → %45), HUD, konsolda hata yok.
+
+## Bu sürümde ne değişti
+
+Ayrıntı `CHANGELOG.md` (v1.5.0) ve `PROGRESS.md` son bölümünde. Özet:
+kısmi/parçalı üretim + % göstergesi, CubeMind kategori patlaması, hayvan atan
+silahlar, devasa yaratık ölçekleri, istemcinin sıfırdan yazılması (oyun artık
+açılıyor), ses efektleri, doğma koruması, killstreak, sesli sohbet aktarımı.
+
+## Bekleyen işler
+
+1. **GitHub + Render yayını** (aşağıdaki adımlar).
+2. WebRTC sesli sohbet arayüzü — sunucuda `voice-sdp`/`voice-ice` aktarımı hazır,
+   istemcide mikrofon akışı ve arayüz yok.
+3. Karakter kişiselleştirme: renk dışında stil/kostüm/aksesuar slotları.
+4. Yoldaş AI'ı: yoldaşlar şu an sadece takip ediyor; hedef seçimi yok.
+5. Mobil FPS ölçümü: gerçek telefonda FPS/ısı testi yapılmadı.
+
+## Çözülmemiş / bilinen sorunlar
+
+- GitHub/Render erişimi yok (yayın engeli).
+- Sesli sohbet arayüzü yok.
+- `*.wav` dosyaları sentetik; profesyonel ses tasarımı değil.
+- Tarayıcı otomasyonunda tek istemci ile oda kuruldu; iki gerçek tarayıcı
+  penceresiyle mobil dokunmatik testi yapılmadı (çok istemci akışı WebSocket
+  duman testinde iki istemciyle doğrulandı).
+
+## Devam komutları
+
+```bash
+npm ci                      # bağımlılıklar
+npm test                    # birim testleri (16)
+npm start                   # http://localhost:3000 (PORT ile değiştirilir)
+# ikinci terminalde, sunucu ayaktayken:
+CW_WS_URL=ws://127.0.0.1:3000/ws node test/smoke.mjs   # 28 kontrollük çok istemcili test
+```
+
+## Yayın: elle yapılacaklar
+
+Ortamda `git remote -v` boş, `gh` yok, `GITHUB_TOKEN`/`RENDER_API_KEY` tanımlı
+değil. Bu yüzden push/deploy yapılamadı. Sırasıyla:
+
+1. GitHub'da boş bir depo aç (ör. `cubewar`).
+2. Yerelde:
+   ```bash
+   git remote add origin https://github.com/<kullanici>/cubewar.git
+   git push -u origin HEAD:main
+   ```
+   (Depo zaten varsa `git remote -v` ile adresi doğrula.)
+3. Render → **New + → Web Service** → GitHub deposunu bağla.
+   `render.yaml` depoda hazır: Node 24, `npm ci`, `npm start`, health check
+   `/healthz`, ücretsiz plan, frankfurt.
+4. **Auto-Deploy: On** bırak. Bundan sonra `main`'e gelen her push yeni sürümü
+   yayınlar.
+5. İlk deploy bitince canlı adreste doğrula: sayfa açılıyor mu, OYNA → oda kodu
+   oluşuyor mu, KAZ küp veriyor mu, ÜRET kısmi inşa yüzdesi gösteriyor mu.
+6. Sorun olursa Render → Events → önceki başarılı deploy → **Rollback**.
+
+Not: Render ücretsiz planda servis 15 dakika trafik almazsa uykuya geçer; ilk
+açılış 30–60 sn sürebilir. Bu bir hata değildir.

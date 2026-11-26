@@ -1,0 +1,29 @@
+node_modules/
+server.log
+*.log
+.DS_Store
+
+# Gizli bilgiler asla depoya girmez
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets*
+!.env.sample
+
+# Çalışma alanı artıkları / geçici betikler
+tmp-*
+tmp_*
+test_*.mjs
+test[0-9]*.mjs
+test-dynamic.mjs
+dynamic_learn_test.mjs
+add_anime.cjs
+fix_ai.cjs
+rebuild_ai.cjs
+improve_visuals.js
+artifacts/
+*.png
+!public/**/*.png
+cubewar-single.html
