@@ -1643,6 +1643,16 @@ function handleMessage(room, player, msg) {
         return;
       }
 
+      // Pompalı: tek basışta 5 saçma (yayılmış) atar.
+      if (spec.category === 'shotgun') {
+        const a0 = Math.atan2(d.x, d.z);
+        for (let i = -2; i <= 2; i++) {
+          const a = a0 + i * 0.055;
+          spawnProjectile(room, player, origin, { x: Math.sin(a), y: d.y * 0.6, z: Math.cos(a) }, spec, { ttl: 1.6 });
+        }
+        return;
+      }
+
       // Tek kullanımlık: mermi 3'lü seri atış yapar, iksir iyileştirir; sonra tükenir.
       if (spec.behavior === 'consumable') {
         if (spec.effect === 'burst') {

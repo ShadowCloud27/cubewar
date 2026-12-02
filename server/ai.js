@@ -160,6 +160,19 @@ const CATEGORIES = {
   consumable: { base: 25, behavior: "consumable", glow: 0x6ee7a8 },
   // Mermi paketi: kullanınca 3'lü seri atış yapar ve tükenir.
   ammo: { base: 18, behavior: "consumable", glow: 0xffcf5c },
+  // ---- v1.9.9: yeni nesil kategoriler ----
+  sniper: { base: 120, behavior: "ranged", glow: 0x9fe7ff },
+  shotgun: { base: 90, behavior: "ranged", glow: 0xffb347 },
+  minigun: { base: 150, behavior: "ranged", glow: 0xff6b6b },
+  launcher: { base: 170, behavior: "explosive", glow: 0xff8a3d },
+  grenade: { base: 45, behavior: "throwable", glow: 0xffcf5c },
+  flashbang: { base: 35, behavior: "throwable", glow: 0xffffff },
+  turret: { base: 140, behavior: "companion", glow: 0x35d0ff },
+  drone: { base: 110, behavior: "companion", glow: 0x6ee7a8 },
+  energyShield: { base: 80, behavior: "defense", glow: 0x3498db },
+  boomerang: { base: 50, behavior: "throwable", glow: 0xd9a441 },
+  hammer: { base: 70, behavior: "melee", glow: 0x9aa7b8 },
+  crossbow: { base: 95, behavior: "ranged", glow: 0xb06bff },
   // Yapi: duvar, kopru, kule
   structure: { base: 55, behavior: "defense", glow: 0x9aa7b8 },
   // Alet/cihaz: kanca, radar, kalkan ureteci
@@ -232,6 +245,19 @@ const CONCEPTS = [
   // Tek kullanımlık malzemeler: mermi seri atış yapar, iksir tek seferlik iyileştirir.
   { cats: "ammo", keys: ["mermi", "kursun", "bullet", "ammo", "sarjor", "magazine", "top mermisi", "fisek", "ok demeti"] },
   { cats: "consumable", keys: ["iksir", "ilac", "potion", "tek kullanimlik", "sifa paketi", "medkit", "enerji icecegi"] },
+  // ---- v1.9.9: yeni nesil kategori anahtarları ----
+  { cats: "sniper", keys: ["sniper", "keskin nisanci", "durbunlu", "durbunlu tufek", "awp", "50 kalibre"] },
+  { cats: "shotgun", keys: ["pompali", "shotgun", "sacma", "av tufegi", "cift namlu"] },
+  { cats: "minigun", keys: ["minigun", "gatling", "makineli tufek"] },
+  { cats: "launcher", keys: ["roketatar", "bazuka", "rpg", "fuzeatar", "granat atar", "bomba atar"] },
+  { cats: "grenade", keys: ["el bombasi", "granat", "grenade"] },
+  { cats: "flashbang", keys: ["flashbang", "flas bombasi", "sis bombasi", "sok bombasi"] },
+  { cats: "turret", keys: ["taret", "turret", "savunma kulesi", "otomatik kule"] },
+  { cats: "drone", keys: ["drone", "dron", "iha", "ucan robot", "saldiri dronu"] },
+  { cats: "energyShield", keys: ["enerji kalkani", "kalkan ureteci", "enerji bariyeri", "force field"] },
+  { cats: "boomerang", keys: ["bumerang", "boomerang"] },
+  { cats: "hammer", keys: ["cekic", "balyoz", "hammer", "savas cekici"] },
+  { cats: "crossbow", keys: ["arbalet", "crossbow", "tatar yayi"] },
   // ---- TURKCE KAVRAMLAR (Turkce karakter yazmadan, norm() sadelestirir) ----
   { cats: "melee", keys: ["kilic", "bicak", "balta", "mizrak", "sopa", "hancer", "pala", "kama", "tirpan", "teber", "kilici"] },
   { cats: "weapon", keys: ["tabanca", "tufek", "silah", "pompali", "makineli", "av tufegi", "revolver", "top tufegi"] },
@@ -361,6 +387,8 @@ const ELEMENTS = [
 ];
 
 const PRIMARY_ORDER = [
+  "sniper", "shotgun", "minigun", "launcher", "crossbow", "grenade", "flashbang",
+  "turret", "drone", "energyShield", "boomerang", "hammer",
   "melee", "throwable", "weapon", "tool", "sword", "axe", "spear", "dagger", "bow",
   "explosive", "fireball", "lightning", "frostbite", "ice2", "cold2", "poison2",
   "magic", "shield", "armor", "helmet", "companion", "pet", "anime", "genie", "monster", "dragon", "vehicle",
@@ -568,6 +596,17 @@ function generateItem(rawText) {
     else if (catKey === "vehicle" && !beastModel) model = "tank";
     else if (catKey === "consumable") model = "staff";
     else if (catKey === "ammo") model = "bomb";
+    // v1.9.9 yeni kategorilerin görsel karşılıkları
+    else if (catKey === "sniper") model = "sniper";
+    else if (catKey === "shotgun") model = "shotgun";
+    else if (catKey === "minigun") model = "minigun";
+    else if (catKey === "launcher") model = "bazooka";
+    else if (catKey === "grenade" || catKey === "flashbang") model = "bomb";
+    else if (catKey === "turret" || catKey === "drone") model = "robot";
+    else if (catKey === "energyShield") model = "shield";
+    else if (catKey === "boomerang") model = "sword";
+    else if (catKey === "hammer") model = "axe";
+    else if (catKey === "crossbow") model = "bow";
     else if (!beastModel && ["animal", "pet", "companion", "rideable"].includes(catKey)) model = "wolf";
   }
   if (!catKey) {
@@ -695,6 +734,14 @@ function generateItem(rawText) {
     cooldown = Math.max(0.85, Math.min(1.4, cooldown));
   }
   if (beastModel) damage = Math.max(damage, 32);
+  // v1.9.9: kategoriye özel atış hissi ve denge
+  if (catKey === "sniper") { cooldown = 1.7; speed = 95; damage = Math.round(damage * 2.4); }
+  if (catKey === "shotgun") { cooldown = 0.85; speed = 44; }
+  if (catKey === "minigun") { cooldown = 0.09; speed = 64; }
+  if (catKey === "launcher") { cooldown = 1.5; speed = 36; splash = Math.max(splash, 4.5); }
+  if (catKey === "grenade" || catKey === "flashbang") { cooldown = 0.9; splash = Math.max(splash, 3.2); }
+  if (catKey === "crossbow") { cooldown = 1.1; speed = 70; }
+  if (catKey === "hammer") { damage = Math.round(damage * 1.35); }
 
   // isim
   let label;
@@ -748,7 +795,9 @@ function generateItem(rawText) {
     chain,
     shield,
     ammoModel: animalAmmo || null,
-    ammoScale: animalAmmo ? 0.34 : 1
+    ammoScale: animalAmmo ? 0.34 : 1,
+    // Taret/drone gibi yoldaşlar menzilden ateş eder (server/tickCompanions).
+    ranged: ["turret", "drone"].includes(catKey)
   };
 
   return {
