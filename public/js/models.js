@@ -377,6 +377,10 @@ const M = {
 // Renk kısaltmalarında güvenli olmayan anahtarlar (C.olive / C.bone) için yedek.
 const SAFE = (v) => (typeof v === 'number' ? v : 0x6d7788);
 
+// Yerden toplanan küplerin boyutu (5/6 m). Modeller bu küplerden inşa edilir:
+// her parça, bu boyutta voxel küplerden oluşan bir ızgara olarak çizilir.
+const VOXEL = 5 / 6;
+
 export function buildVoxelModel(name, { glow = 0x35d0ff, scale = 1, center = false } = {}) {
   const parts = M[name] || M.gun;
   const group = new THREE.Group();
@@ -396,11 +400,38 @@ export function buildVoxelModel(name, { glow = 0x35d0ff, scale = 1, center = fal
     return mats.get(key);
   };
   for (const [w, h, d, x, y, z, color] of parts) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), getMat(color));
-    mesh.position.set(x, y, z);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
+    const mat = getMat(color);
+    // Küçük parçalar (detay) tek küp kalır; büyük parçalar voxel ızgarasına bölünür.
+    const nw = Math.max(1, Math.round(w / VOXEL));
+    const nh = Math.max(1, Math.round(h / VOXEL));
+    const nd = Math.max(1, Math.round(d / VOXEL));
+    const total = nw * nh * nd;
+    // Performans için çok parçalı gövdeleri makul tut: 96 voxel üstü tek blok.
+    if (total <= 1 || total > 96 || (w < VOXEL * 0.5 && h < VOXEL * 0.5 && d < VOXEL * 0.5)) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      continue;
+    }
+    const sx = nw * VOXEL;
+    const sy = nh * VOXEL;
+    const sz = nd * VOXEL;
+    const ox = x - (sx - w) / 2;
+    const oy = y - (sy - h) / 2;
+    const oz = z - (sz - d) / 2;
+    for (let ix = 0; ix < nw; ix++) {
+      for (let iy = 0; iy < nh; iy++) {
+        for (let iz = 0; iz < nd; iz++) {
+          const mesh = new THREE.Mesh(new THREE.BoxGeometry(VOXEL * 0.92, VOXEL * 0.92, VOXEL * 0.92), mat);
+          mesh.position.set(ox + (ix + 0.5) * VOXEL, oy + (iy + 0.5) * VOXEL, oz + (iz + 0.5) * VOXEL);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          group.add(mesh);
+        }
+      }
+    }
   }
   group.scale.setScalar(scale);
 
