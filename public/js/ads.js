@@ -7,8 +7,8 @@
 // AdMob panelinden üretim kimliklerini alınca PROD.interstitial'i doldur;
 // boşken Google'ın test reklamları gösterilir (Play'e yüklemeden önce doldur).
 const PROD = {
-  interstitial: '', // örn. 'ca-app-pub-1234567890123456/9876543210'
-  rewarded: '' // örn. 'ca-app-pub-1234567890123456/1111222233'
+  interstitial: 'ca-app-pub-5439721523018782/3046489135', // CubeWar Geçiş (maç sonu)
+  rewarded: 'ca-app-pub-5439721523018782/1930129843' // CubeWar Ödüllü (+20 küp)
 };
 
 // Google'ın resmi test birimleri (developers.google.com/admob/android/test-ads)

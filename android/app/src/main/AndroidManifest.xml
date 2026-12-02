@@ -12,7 +12,7 @@
         <!-- AdMob uygulama kimliği (CubeWar). -->
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-5439721523018782~8807293726" />
+            android:value="ca-app-pub-5439721523018782~5672652476" />
 
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
