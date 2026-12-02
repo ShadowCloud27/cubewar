@@ -327,6 +327,141 @@ export const BEHAVIORS = {
     baseCost: 45, priority: 18, template: 'pickaxe', held: true, grounded: false,
     keywords: ['kazma', 'pickaxe', 'madenci', 'keser'],
     stats: S({ damage: 22, cooldown: 0.35, speed: 0, range: 2.6, gravity: 0 })
+  },
+  iceSpike: {
+    name: 'Buz Mızrağı', kind: 'power', category: 'magic', behavior: 'support',
+    baseCost: 130, priority: 31, template: 'staff', held: true, grounded: false,
+    keywords: ['buz mizrak', 'ice spike', 'buz duvar', 'buz kalkan', 'frost spike'],
+    stats: S({ damage: 28, cooldown: 4, speed: 0, range: 14, radius: 6, blast: 60, gravity: 0, slow: 0.3 }),
+    effects: [{ type: 'spike', count: 6, radius: 6, damage: 28, color: '#7fd8ff' }]
+  },
+  fireball: {
+    name: 'Ateş Topu', kind: 'gun', category: 'energy', behavior: 'ranged',
+    baseCost: 120, priority: 24, template: 'orb', held: true, grounded: false,
+    keywords: ['ates topu', 'fireball', 'alev topu', 'meteor top', 'fire orb'],
+    stats: S({ damage: 45, cooldown: 1.1, speed: 38, range: 55, splash: 3.5, gravity: -6 }),
+    effects: [{ type: 'explode', radius: 3.5, damage: 45 }],
+    projectile: { kind: 'fireball', speed: 38, gravity: -6, spread: 0.02, count: 1, splash: 3.5 }
+  },
+  poisonCloud: {
+    name: 'Zehir Bulutu', kind: 'power', category: 'magic', behavior: 'support',
+    baseCost: 140, priority: 32, template: 'orb', held: true, grounded: false,
+    keywords: ['zehir bulutu', 'poison cloud', 'gaz', 'duman', 'toxic cloud'],
+    stats: S({ damage: 6, cooldown: 6, speed: 0, range: 16, radius: 7, duration: 5, gravity: 0 }),
+    effects: [{ type: 'cloud', radius: 7, dps: 6, duration: 5, color: '#7ddc3a' }]
+  },
+  healBeam: {
+    name: 'İyileştirme Işını', kind: 'power', category: 'support', behavior: 'support',
+    baseCost: 135, priority: 33, template: 'staff', held: true, grounded: false,
+    keywords: ['iyilestirme isini', 'heal beam', 'sifa isini', 'can isini'],
+    stats: S({ damage: 1, cooldown: 3, speed: 0, range: 22, heal: 16, duration: 2, gravity: 0 }),
+    effects: [{ type: 'healBeam', heal: 16, range: 22, duration: 2, color: '#35ff9a' }]
+  },
+  blackHole: {
+    name: 'Kara Delik', kind: 'power', category: 'magic', behavior: 'support',
+    baseCost: 260, priority: 42, template: 'orb', held: true, grounded: false,
+    keywords: ['kara delik', 'black hole', 'vortex', 'girdap', 'cekim kuyusu'],
+    stats: S({ damage: 12, cooldown: 12, speed: 0, range: 24, gravityPull: 32, radius: 10, duration: 4, gravity: 0 }),
+    effects: [{ type: 'gravity', force: 32, radius: 10, duration: 4, color: '#7c3aed' }]
+  },
+  timeStop: {
+    name: 'Zaman Durdurucu', kind: 'power', category: 'magic', behavior: 'support',
+    baseCost: 300, priority: 44, template: 'staff', held: true, grounded: false,
+    keywords: ['zaman durdur', 'time stop', 'zaman durdurucu', 'kronos', 'dur zaman'],
+    stats: S({ damage: 1, cooldown: 14, speed: 0, range: 20, slow: 0, duration: 3, gravity: 0 }),
+    effects: [{ type: 'timeStop', radius: 20, duration: 3, color: '#9b59b6' }]
+  },
+  earthWall: {
+    name: 'Toprak Duvar', kind: 'power', category: 'magic', behavior: 'support',
+    baseCost: 90, priority: 26, template: 'staff', held: true, grounded: false,
+    keywords: ['toprak duvar', 'earth wall', 'zemin yukselt', 'toprak', 'earth spike'],
+    stats: S({ damage: 18, cooldown: 5, speed: 0, range: 12, radius: 4, blast: 40, gravity: 0 }),
+    effects: [{ type: 'wall', width: 4, height: 2, color: '#6b4b2a' }]
+  },
+  wolfPack: {
+    name: 'Kurt Sürüsü', kind: 'pet', category: 'pet', behavior: 'companion',
+    baseCost: 260, priority: 22, template: 'quadruped', held: false, grounded: true,
+    keywords: ['kurt surusu', 'wolf pack', 'suru', 'pack'],
+    stats: S({ damage: 24, cooldown: 0.7, speed: 36, range: 22, hp: 180, spd: 7, gravity: -1.2 }),
+    effects: [{ type: 'walk', style: 'quadruped' }, { type: 'summon', count: 3 }]
+  },
+  skeletonArcher: {
+    name: 'İskelet Okçu', kind: 'pet', category: 'pet', behavior: 'companion',
+    baseCost: 180, priority: 21, template: 'humanoid', held: false, grounded: true,
+    keywords: ['iskelet okcu', 'skeleton archer', 'iskelet', 'skeleton'],
+    stats: S({ damage: 26, cooldown: 1.0, speed: 55, range: 40, hp: 160, spd: 4, shoot: 26, ranged: true, gravity: -1.2 }),
+    effects: [{ type: 'walk', style: 'biped' }]
+  },
+  golemGuard: {
+    name: 'Golem Muhafız', kind: 'pet', category: 'pet', behavior: 'companion',
+    baseCost: 420, priority: 24, template: 'golem', held: false, grounded: true,
+    keywords: ['golem muhafiz', 'golem guard', 'tas muhafiz', 'stone guard'],
+    stats: S({ damage: 40, cooldown: 1.2, speed: 30, range: 18, hp: 600, spd: 2.4, gravity: -1.2 }),
+    effects: [{ type: 'walk', style: 'biped' }, { type: 'taunt', radius: 8 }]
+  },
+  bearTrap: {
+    name: 'Ayı Tuzağı', kind: 'trap', category: 'explosive', behavior: 'trap',
+    baseCost: 85, priority: 21, template: 'mine', held: false, grounded: true,
+    keywords: ['ayi tuzagi', 'bear trap', 'tuzak', 'trap', 'kapan'],
+    stats: S({ damage: 55, cooldown: 2.5, speed: 0, range: 2.5, splash: 2, radius: 2.5, blast: 60, gravity: 0, slow: 0.6 }),
+    effects: [{ type: 'trap', slow: 0.6, duration: 3, color: '#8d8d8d' }]
+  },
+  laserTripwire: {
+    name: 'Lazer Tuzak', kind: 'trap', category: 'energy', behavior: 'trap',
+    baseCost: 110, priority: 22, template: 'mine', held: false, grounded: true,
+    keywords: ['lazer tuzak', 'laser tripwire', 'tripwire', 'lazer kapan'],
+    stats: S({ damage: 40, cooldown: 3, speed: 0, range: 6, splash: 1, radius: 6, blast: 50, gravity: 0 }),
+    effects: [{ type: 'tripwire', length: 6, damage: 40, color: '#35d0ff' }]
+  },
+  poisonMine: {
+    name: 'Zehir Mayını', kind: 'trap', category: 'explosive', behavior: 'trap',
+    baseCost: 95, priority: 21, template: 'mine', held: false, grounded: true,
+    keywords: ['zehir mayini', 'poison mine', 'zehir tuzak', 'toxic mine'],
+    stats: S({ damage: 35, cooldown: 2, speed: 0, range: 4, splash: 5, radius: 5, blast: 70, gravity: 0 }),
+    effects: [{ type: 'explode', radius: 5, damage: 35 }, { type: 'poison', dps: 5, duration: 4, color: '#7ddc3a' }]
+  },
+  coverWall: {
+    name: 'Siper Duvarı', kind: 'building', category: 'building', behavior: 'building',
+    baseCost: 60, priority: 24, template: 'wall', held: false, grounded: true,
+    keywords: ['siper duvari', 'cover wall', 'siper', 'barricade', 'barikat'],
+    stats: S({ damage: 0, cooldown: 0, speed: 0, range: 0, hp: 320, gravity: 0 }),
+    effects: [{ type: 'build', shape: 'wall', hp: 320, width: 3, height: 1.5 }]
+  },
+  bridge: {
+    name: 'Köprü', kind: 'building', category: 'building', behavior: 'building',
+    baseCost: 70, priority: 23, template: 'wall', held: false, grounded: true,
+    keywords: ['kopru', 'bridge', 'gecit'],
+    stats: S({ damage: 0, cooldown: 0, speed: 0, range: 0, hp: 260, gravity: 0 }),
+    effects: [{ type: 'build', shape: 'bridge', hp: 260, width: 6, height: 0.4 }]
+  },
+  ramp: {
+    name: 'Rampa', kind: 'building', category: 'building', behavior: 'building',
+    baseCost: 55, priority: 22, template: 'wall', held: false, grounded: true,
+    keywords: ['rampa', 'ramp', 'egim', 'slope'],
+    stats: S({ damage: 0, cooldown: 0, speed: 0, range: 0, hp: 220, gravity: 0 }),
+    effects: [{ type: 'build', shape: 'ramp', hp: 220, width: 4, height: 2 }]
+  },
+  hoverBike: {
+    name: 'Hover Bike', kind: 'vehicle', category: 'vehicle', behavior: 'vehicle',
+    baseCost: 170, priority: 26, template: 'car', held: false, grounded: false,
+    keywords: ['hover bike', 'hoverbike', 'ucan motor', 'hover motor'],
+    stats: S({ damage: 16, cooldown: 0.6, speed: 0, range: 3, hp: 220, spd: 9, gravity: 0 }),
+    effects: [{ type: 'drive', maxSpeed: 9, armor: 220, hover: true }]
+  },
+  motorcycle: {
+    name: 'Motosiklet', kind: 'vehicle', category: 'vehicle', behavior: 'vehicle',
+    baseCost: 130, priority: 24, template: 'car', held: false, grounded: true,
+    keywords: ['motosiklet', 'motorcycle', 'motor', 'bike'],
+    stats: S({ damage: 14, cooldown: 0.5, speed: 0, range: 3, hp: 180, spd: 8, gravity: -1.2 }),
+    effects: [{ type: 'drive', maxSpeed: 8, armor: 180 }]
+  },
+  mechSuit: {
+    name: 'Mekanik Zırh', kind: 'vehicle', category: 'vehicle', behavior: 'vehicle',
+    baseCost: 340, priority: 32, template: 'robot', held: false, grounded: true,
+    keywords: ['mekanik zirh', 'mech suit', 'mecha suit', 'zirhli mecha'],
+    stats: S({ damage: 38, cooldown: 0.9, speed: 40, range: 30, hp: 520, spd: 3, shoot: 32, ranged: true, gravity: -1.2 }),
+    effects: [{ type: 'drive', maxSpeed: 3, armor: 520, ram: 38 }],
+    projectile: { kind: 'bullet', speed: 40, gravity: -1, spread: 0.03, count: 1 }
   }
 };
 
@@ -479,6 +614,41 @@ export const MODIFIERS = [
     add: { teleport: 1 },
     effects: [{ type: 'teleport', mode: 'onHit' }],
     tags: ['teleporting']
+  },
+  {
+    id: 'radioactive', prefix: 'Radyoaktif', order: 125, element: 'poison', tint: COLORS.poison, blend: 0.55,
+    patterns: [/\b(radyoaktif|radioactive|radyasyon|radiation)\w*/],
+    cost: 1.5, scale: 1,
+    mult: { damage: 1.12, splash: 1.4 },
+    add: { splash: 1.2 },
+    effects: [{ type: 'poison', dps: 6, duration: 5, color: '#7ddc3a' }, { type: 'areaDamage', radius: 4, dps: 3, color: '#aaff00' }],
+    tags: ['radioactive']
+  },
+  {
+    id: 'holy', prefix: 'Kutsal', order: 135, element: 'gold', tint: COLORS.gold, blend: 0.45,
+    patterns: [/\b(kutsal|holy|sacred|divine|kutsanmis)\w*/],
+    cost: 1.4, scale: 1,
+    mult: { damage: 1.15 },
+    add: { selfHeal: 4 },
+    effects: [{ type: 'heal', amount: 4, color: '#ffc94d' }, { type: 'bonusVsUndead', factor: 1.5 }],
+    tags: ['holy']
+  },
+  {
+    id: 'shadow', prefix: 'Gölge', order: 145, element: 'void', tint: COLORS.void, blend: 0.5,
+    patterns: [/\b(golge|shadow|dark|karanlik|stealth|gizli)\w*/],
+    cost: 1.35, scale: 1,
+    mult: { speed: 1.2 },
+    add: {},
+    effects: [{ type: 'stealth', duration: 3, color: '#7c3aed' }, { type: 'crit', chance: 0.2, multiplier: 2 }],
+    tags: ['shadow']
+  },
+  {
+    id: 'colossal', prefix: 'Kolosal', order: 8, exclusive: 'size', priority: 95,
+    patterns: [/\b(kolosal|colossal|devasa|ultra dev|mega dev)\w*/],
+    cost: 2.4, scale: 2.6,
+    mult: { damage: 1.9, hp: 3.0, splash: 1.6, radius: 1.5 },
+    add: {},
+    tags: ['colossal', 'giant']
   }
 ];
 

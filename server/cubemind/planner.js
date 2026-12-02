@@ -6,7 +6,7 @@ import {
   BEHAVIORS, ENTITIES, MODIFIERS, behaviorEntry
 } from './data.js';
 import {
-  clamp, fold, fuzzyHasToken, hasPhrase, matchedPhrase, titleize
+  clamp, fold, fuzzyHasToken, hasPhrase, levenshtein, matchedPhrase, titleize
 } from './text.js';
 
 const ALLOWED_KINDS = new Set(Object.values(BEHAVIORS).map((entry) => entry.kind));
@@ -114,10 +114,23 @@ export function scoreBehaviors(text) {
     for (const source of entry.patterns || []) {
       if (new RegExp(source).test(fold(text))) matchScore += 120;
     }
+    // Yazım hatası toleransı: tek kelime anahtarlarda Levenshtein, çok kelimelide
+    // her kelime için fuzzy kontrol.
+    for (const keyword of entry.keywords || []) {
+      const needle = fold(keyword);
+      if (!needle || matchedPhrase(text, needle)) continue;
+      const words = needle.split(' ');
+      if (words.length === 1) continue;
+      const fuzzy = words.every((w) => {
+        if (w.length < 5) return fold(text).split(' ').includes(w);
+        return fold(text).split(' ').some((t) => t === w || (t.length >= 6 && levenshtein(t, w, 2) <= 2));
+      });
+      if (fuzzy) matchScore += 30;
+    }
     score += matchScore;
     scores.push({ id, entry, score, matchScore });
   }
-  return scores.sort((a, b) => b.score - a.score || (b.entry.priority || 0) - (a.entry.priority || 0));
+  return scores.sort((a, b) => b.score - a.score || (b.entry.priority || 0) - (a.entry.priority || 0) || String(a.id).localeCompare(String(b.id)));
 }
 
 export function selectBehavior(text) {
@@ -190,9 +203,23 @@ function makePlan({ text, entry, entity, modifiers, launcher, confidence, reason
   };
 }
 
+const SYNONYMS = {
+  'atesli silah': 'fire gun', 'hizli silah': 'fast gun', 'zirhli silah': 'armored gun',
+  'buyuk silah': 'giant gun', 'kucuk silah': 'mini gun', 'cift silah': 'double gun',
+  'ucan silah': 'flying gun', 'patlayici silah': 'explosive gun', 'vampir silah': 'vampire gun'
+};
+
+function expandSynonyms(text) {
+  let out = text;
+  for (const [phrase, expansion] of Object.entries(SYNONYMS)) {
+    if (out.includes(fold(phrase))) out = `${out} ${expansion}`;
+  }
+  return out;
+}
+
 export function localPlan(text) {
   const raw = String(text ?? '');
-  const folded = fold(raw).slice(0, 512);
+  const folded = expandSynonyms(fold(raw).slice(0, 512));
   const modInfo = detectModifiers(folded);
   const baseText = stripModifiers(folded) || folded || 'gizemli kup';
   const entityInText = findEntity(folded);
@@ -335,6 +362,12 @@ export function applyModifiers(plan) {
 
   const effects = [...(plan.effects || [])];
   for (const mod of mods) effects.push(...(mod.effects || []));
+  // Buz + ateş birleşimi → buhar (steam) özel efekti.
+  const modIds = new Set(mods.map((m) => m.id));
+  if (modIds.has('ice') && modIds.has('fire')) {
+    effects.push({ type: 'steam', radius: 6, duration: 3, color: '#cfd8dc' });
+    palette.primary = blendColor(palette.primary, 0xcfd8dc, 0.3);
+  }
 
   return {
     ...plan,

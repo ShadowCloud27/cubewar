@@ -106,7 +106,7 @@ function attachToJoint(rig, jointId, index) {
 function addDetail(ctx, rig, target) {
   const rng = ctx.rng;
   let guard = 0;
-  while (ctx.parts.length < target && guard++ < 900) {
+  while (ctx.parts.length < target && guard++ < 300) {
     const candidates = ctx.parts
       .map((part, index) => ({ part, index }))
       .filter(({ part }) => Math.max(part[0], part[1], part[2]) > 0.12);
@@ -159,7 +159,8 @@ function finishModel(ctx, rig) {
 
   const tint = applied.tint;
   if (tint != null) {
-    for (const part of ctx.parts) part[6] = blendColor(part[6], tint, 0.28);
+    // Element modunda daha belirgin tonlama (MODIFIERS blend 0.55 ile tutarlı).
+    for (const part of ctx.parts) part[6] = blendColor(part[6], tint, 0.55);
   }
 
   // Ölçü: taban şablon yüksekliği + dev/mini çarpanı; 30 m üst sınırı.
@@ -206,9 +207,10 @@ function finishModel(ctx, rig) {
   rig.animation = rig.animation || {};
   if (!rig.animation.idle) rig.animation.idle = { style: rig.type, bob: 0.02 };
   if (!rig.animation.walk && ['biped', 'quadruped'].includes(rig.type)) {
+    const big = (applied.scale || 1) > 1.5;
     rig.animation.walk = {
-      style: rig.type, stride: rig.type === 'biped' ? 0.55 : 0.7,
-      cadence: rig.type === 'biped' ? 1.8 : 2.2,
+      style: rig.type, stride: (rig.type === 'biped' ? 0.55 : 0.7) * (big ? 1.2 : 1),
+      cadence: (rig.type === 'biped' ? 1.8 : 2.2) * (big ? 0.85 : 1),
       armSwing: rig.type === 'biped' ? 0.45 : 0,
       bob: rig.type === 'biped' ? 0.05 : 0.03
     };
