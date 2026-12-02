@@ -199,6 +199,20 @@ export const BEHAVIORS = {
     stats: S({ damage: 48, cooldown: 9, speed: 15, range: 40, width: 16, length: 50, blast: 90, gravity: 0 }),
     effects: [{ type: 'wave', width: 16, length: 50, speed: 15, blast: 90, color: '#2f9bff' }]
   },
+  quake: {
+    name: 'Deprem Asası', kind: 'power', category: 'magic', behavior: 'support',
+    baseCost: 150, priority: 36, template: 'staff', held: true, grounded: false,
+    keywords: ['deprem', 'quake', 'earthquake', 'sarsinti', 'yer sarsintisi', 'zeminsarsintisi'],
+    stats: S({ damage: 40, cooldown: 6, speed: 0, range: 24, radius: 18, blast: 140, gravity: 0 }),
+    effects: [{ type: 'quake', radius: 18, blast: 140, color: '#a0724a' }]
+  },
+  lightning: {
+    name: 'Yıldırım Asası', kind: 'power', category: 'energy', behavior: 'support',
+    baseCost: 150, priority: 35, template: 'staff', held: true, grounded: false,
+    keywords: ['yildirim asasi', 'yildirim', 'simsek', 'lightning', 'gok gurultusu', 'thunder'],
+    stats: S({ damage: 35, cooldown: 5, speed: 0, range: 30, count: 7, radius: 4, blast: 90, gravity: 0 }),
+    effects: [{ type: 'bolt', count: 7, radius: 4, blast: 90, color: '#fff27a' }]
+  },
   gravityWell: {
     name: 'Çekim Kuyusu', kind: 'power', category: 'magic', behavior: 'support',
     baseCost: 180, priority: 34, template: 'orb', held: true, grounded: false,
@@ -338,7 +352,7 @@ export const ENTITIES = [
   { id: 'goblin', name: 'Goblin', phrases: ['goblin', 'ork', 'orc'], type: 'humanoid', template: 'monster', height: 1.6, cost: 140, hp: 180, damage: 28, spd: 6, palette: { primary: COLORS.greenDark, secondary: COLORS.brown, accent: COLORS.red, skin: COLORS.greenLight } },
   { id: 'zombie', name: 'Zombi', phrases: ['zombi', 'zombie'], type: 'humanoid', template: 'monster', height: 2.1, cost: 120, hp: 240, damage: 24, spd: 2.5, palette: { primary: COLORS.greenDark, secondary: COLORS.steelDark, accent: COLORS.red, skin: COLORS.greenLight } },
   { id: 'demon', name: 'Demon', phrases: ['demon', 'seytan', 'iblis'], type: 'humanoid', template: 'monster', height: 2.8, cost: 360, hp: 520, damage: 58, spd: 5, palette: { primary: COLORS.redDark, secondary: COLORS.black, accent: COLORS.fire, skin: COLORS.red } },
-  { id: 'genie', name: 'Cin', phrases: ['cin', 'genie', 'lamba ruhu'], type: 'humanoid', template: 'genie', height: 2.9, cost: 300, hp: 300, damage: 40, spd: 5, flying: true, ranged: true, palette: { primary: COLORS.gold, secondary: COLORS.teal, accent: COLORS.magenta, skin: COLORS.gold } }
+  { id: 'genie', name: 'Cin', phrases: ['cin', 'genie', 'lamba ruhu', 'aladdin', 'alaaddin', 'lamba', 'sihirli lamba'], type: 'humanoid', template: 'genie', height: 2.9, cost: 300, hp: 300, damage: 40, spd: 5, flying: true, ranged: true, palette: { primary: COLORS.gold, secondary: COLORS.teal, accent: COLORS.magenta, skin: COLORS.gold } }
 ];
 
 // ---------------------------------------------------------------------------
