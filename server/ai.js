@@ -56,7 +56,8 @@ const CATEGORIES = {
   virus2: { base: 20, behavior: "damage", glow: 0x8b572a },
   vehicle: { base: 40, behavior: "ranged", glow: 0xd35400 },
   food: { base: 15, behavior: "consumable", glow: 0x84c7c4 },
-  animal: { base: 60, behavior: "creature", glow: 0x84c7c4 },
+  // Hayvanlar silah değil, yanında savaşan evcil hayvan (yoldaş).
+  animal: { base: 60, behavior: "companion", glow: 0x84c7c4 },
   nature: { base: 20, behavior: "environment", glow: 0x84c7c4 },
   element: { base: 20, behavior: "elemental", glow: 0x9b59b6 },
   time: { base: 10, behavior: "utility", glow: 0x9b59b6 },
@@ -557,6 +558,7 @@ function generateItem(rawText) {
     else if (catKey === "hurl" || catKey === "trap") model = "bomb";
     else if (catKey === "consumable2") model = "staff";
     else if (catKey === "pressable") model = "jetpack";
+    else if (!beastModel && ["animal", "pet", "companion", "rideable"].includes(catKey)) model = "wolf";
   }
   if (!catKey) {
     synthetic = true;

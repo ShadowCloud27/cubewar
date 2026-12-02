@@ -530,6 +530,13 @@ function ensureHudExtras() {
     chip.textContent = 'YÖNETMEN';
     $('.hud-tags')?.appendChild(chip);
   }
+  if (!$('#petChip')) {
+    const chip = document.createElement('span');
+    chip.id = 'petChip';
+    chip.className = 'hud-tag pet hidden';
+    chip.textContent = '🐾';
+    $('.hud-tags')?.appendChild(chip);
+  }
   if (!$('#buffChips')) {
     const box = document.createElement('div');
     box.id = 'buffChips';
@@ -1234,6 +1241,9 @@ function onEvent(ev) {
     case 'announce':
       addFeed(`<span class="mk">•</span> ${escapeHtml(ev.text)}`);
       break;
+    case 'petJoin':
+      addFeed(`<span class="mk">🐾</span> ${escapeHtml(ev.label || 'Yoldaş')} artık yanında savaşıyor`);
+      break;
     case 'kill': {
       addFeed(`<b style="color:#ff6b8f">${escapeHtml(ev.killer)}</b> ▸ ${escapeHtml(ev.victim)}`);
       if (ev.killerId === app.myId) {
@@ -1547,6 +1557,13 @@ function bindNet() {
     app.state = msg;
     if (msg.zone) world?.setZone(msg.zone.x, msg.zone.z, msg.zone.r);
     else world?.hideZone();
+    // Evcil hayvan yuvası: silah slotlarından ayrı, HUD'da tek etiket.
+    const petChip = $('#petChip');
+    if (petChip) {
+      const pet = msg.players?.find((p) => p.id === app.myId)?.companion;
+      petChip.classList.toggle('hidden', !pet);
+      if (pet) petChip.textContent = `🐾 ${pet.label || 'Yoldaş'}`;
+    }
     // Yönetmen dalgası HUD'da görünür (özellik 21).
     const dchip = $('#directorChip');
     if (dchip) {

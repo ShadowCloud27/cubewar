@@ -904,46 +904,88 @@ function tickProjectiles(room, dt) {
   room.projectiles = keep;
 }
 
+// Evcil hayvan/yoldaş: sahibinin etrafında dönmez. Düşman (bot ya da rakip
+// oyuncu) yakınsa doğrudan üstüne yürür; menzile girince ısırır ya da ateş eder.
+// Düşman yokken sahibinin yanındaki sabit yuvasında bekler.
+const PET_ENGAGE = 26; // m: bu mesafedeki düşmana dalar
+
 function tickCompanions(room, dt, now) {
   for (const p of room.players.values()) {
     if (!p.alive || !p.companionSpec) {
       p.companion = null;
       continue;
     }
-    if (!p.companion) p.companion = { angle: Math.random() * Math.PI * 2, x: p.pos.x, y: p.pos.y + 1.7, z: p.pos.z, lastFire: 0 };
+    if (!p.companion) {
+      const side = Math.random() * Math.PI * 2;
+      p.companion = { x: p.pos.x + Math.cos(side) * 2, y: p.pos.y + 1.2, z: p.pos.z + Math.sin(side) * 2, side, lastFire: 0 };
+    }
 
     const spec = p.companionSpec;
     const c = p.companion;
-    c.angle += dt * 1.1;
+    const stats = spec.stats || {};
+    const melee = !stats.ranged;
+    const reach = melee ? 2.0 : Math.min(20, stats.range || 18);
 
-    // --- Faz 1 / özellik 4: sürü komutları (takip, bekle, saldır, koru, geri çekil) ---
-    // Hedef seçimi komuttan bağımsız yapılır; ateş izni komuta bağlıdır.
-    let best = null;
-    let bestD = Infinity;
+    // En yakın düşman. Takım arkadaşına ve kendine saldırmaz.
+    let target = null;
+    let targetD = Infinity;
     for (const other of room.players.values()) {
       if (!other.alive || other.id === p.id) continue;
+      if (p.team && other.team === p.team) continue;
       const d = Math.hypot(other.pos.x - c.x, other.pos.z - c.z);
-      if (d < spec.stats.range && d < bestD) {
-        best = other;
-        bestD = d;
+      if (d < targetD) {
+        targetD = d;
+        target = other;
       }
     }
 
-    const radius = 2.3;
-    const targetX = p.pos.x + Math.cos(c.angle) * radius;
-    const targetZ = p.pos.z + Math.sin(c.angle) * radius;
-    const targetY = p.pos.y + 1.9 + Math.sin(now / 500) * 0.18;
-    const k = Math.min(1, dt * 4.5);
-    c.x += (targetX - c.x) * k;
-    c.y += (targetY - c.y) * k;
-    c.z += (targetZ - c.z) * k;
+    const engaged = !!target && targetD <= PET_ENGAGE;
+    let tx;
+    let tz;
+    let ty;
+    let speed;
+    if (engaged) {
+      // Düşmanın üstüne yürü; menzil kadar yaklaşıp dur.
+      const d = Math.max(0.001, targetD);
+      const ux = (target.pos.x - c.x) / d;
+      const uz = (target.pos.z - c.z) / d;
+      const stop = reach * 0.72;
+      tx = target.pos.x - ux * stop;
+      tz = target.pos.z - uz * stop;
+      ty = target.pos.y + 1.1;
+      speed = Math.max(6.5, (stats.spd || 4) * 1.9);
+    } else {
+      // Düşman yok: sahibinin yanında sabit yuvada bekler (dönmez).
+      tx = p.pos.x + Math.cos(c.side) * 2.1;
+      tz = p.pos.z + Math.sin(c.side) * 2.1;
+      ty = p.pos.y + 1.3;
+      speed = Math.max(7, (stats.spd || 4) * 2.1);
+    }
 
-    const cooldown = spec.stats.cooldown * 1000;
-    if (now - c.lastFire < cooldown) continue;
-    if (best) {
+    const dx = tx - c.x;
+    const dz = tz - c.z;
+    const dd = Math.hypot(dx, dz);
+    if (dd > 0.02) {
+      const step = Math.min(dd, speed * dt);
+      c.x += (dx / dd) * step;
+      c.z += (dz / dd) * step;
+    }
+    c.y += (ty - c.y) * Math.min(1, dt * 7);
+
+    if (!engaged) continue;
+    const cooldown = Math.max(220, (stats.cooldown || 0.9) * 1000);
+    if (now - (c.lastFire || 0) < cooldown) continue;
+    if (melee) {
+      if (targetD > reach + 0.9) continue;
       c.lastFire = now;
-      const dir = { x: best.pos.x - c.x, y: best.pos.y + 1 - c.y, z: best.pos.z - c.z };
-      spawnProjectile(room, p, { x: c.x, y: c.y, z: c.z }, dir, spec, { fromCompanion: true, ttl: 2.4 });
+      const dmg = stats.damage || stats.melee || 20;
+      damage(room, target, dmg, p, { element: elementOf(spec) });
+      emit(room, { kind: 'petHit', id: p.id, x: c.x, y: c.y, z: c.z, target: target.id, dmg: Math.round(dmg) });
+    } else if (targetD <= reach) {
+      c.lastFire = now;
+      spawnProjectile(room, p, { x: c.x, y: c.y, z: c.z },
+        { x: target.pos.x - c.x, y: target.pos.y + 1 - c.y, z: target.pos.z - c.z },
+        spec, { fromCompanion: true, ttl: 2.6 });
       emit(room, { kind: 'petFire', id: p.id, x: c.x, y: c.y, z: c.z });
     }
   }
@@ -1170,12 +1212,17 @@ function tick(room, dt) {
         if (b.progress >= 1) {
           const item = b.spec;
           p.building = null;
-          // Slot sirasi korunur: 1. slot hep ilk silah kalir, dolunca yeni uretim reddedilir
-          p.items.push(item);
-          p.active = p.items.length - 1;
           if (item.behavior === 'companion') {
+            // Hayvan/yoldaş silah slotuna girmez: ayrı evcil hayvan yuvası.
+            // Yeni hayvan eskiyi değiştirir; silah slotları ve seçili silah bozulmaz.
             p.companionSpec = item;
-            p.companion = { angle: Math.random() * 6.28, x: p.pos.x, y: p.pos.y + 1.9, z: p.pos.z, lastFire: 0 };
+            const side = Math.random() * Math.PI * 2;
+            p.companion = { x: p.pos.x + Math.cos(side) * 2, y: p.pos.y + 1.2, z: p.pos.z + Math.sin(side) * 2, side, lastFire: 0 };
+            emit(room, { kind: 'petJoin', id: p.id, name: p.name, label: item.label });
+          } else {
+            // Slot sirasi korunur: 1. slot hep ilk silah kalir, dolunca yeni uretim reddedilir
+            p.items.push(item);
+            p.active = p.items.length - 1;
           }
           emit(room, { kind: 'craft', id: p.id, name: p.name, item: { label: item.label, palette: item.palette, behavior: item.behavior, model: item.model || null } });
         }
@@ -1495,7 +1542,8 @@ function handleMessage(room, player, msg) {
         return;
       }
       const spec = generateItem(text);
-      if (player.items.length + (player.building ? 1 : 0) >= 4) {
+      // Hayvan/yoldaş silah slotu doldurmaz; 4 silah dolu olsa da üretilebilir.
+      if (spec.behavior !== 'companion' && player.items.length + (player.building ? 1 : 0) >= 4) {
         send(player.ws, { t: 'craftResult', ok: false, reason: 'full', spec });
         return;
       }

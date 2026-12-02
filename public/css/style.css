@@ -2061,6 +2061,7 @@ html[data-colorblind="on"] { filter: saturate(1.35) contrast(1.08); }
 }
 
 .hud-tag.director { color: #0a1020; background: linear-gradient(90deg, #ffcf5c, #ff8a3d); border-color: transparent; }
+.hud-tag.pet { color: #0a1020; background: linear-gradient(90deg, #6ee7a8, #35d0ff); border-color: transparent; }
 
 .buff-chips {
   position: fixed; left: 50%; bottom: calc(118px + var(--safe-bottom));
