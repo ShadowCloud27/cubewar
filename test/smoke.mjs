@@ -314,9 +314,10 @@ const pwa = await Promise.all([
 ok('v2: manifest ve service worker yayında', pwa[0]?.s === 200 && pwa[1] === 200, `manifest ${pwa[0]?.s} · sw ${pwa[1]}`);
 
 // --- özellik anahtarları: host kapatınca diğer istemciler de görür
+const beforeNonHost = b.inbox.length;
 b.send('setFeature', { key: 'director', on: false });
 await sleep(200);
-ok('v2: host olmayan özellik değiştiremiyor', !b.inbox.some((m) => m.t === 'room' && m.features?.director === false));
+ok('v2: host olmayan özellik değiştiremiyor', !b.inbox.slice(beforeNonHost).some((m) => m.t === 'room'));
 a.send('setFeature', { key: 'director', on: false });
 const featRoom = await b.wait((m) => m.t === 'room' && m.features?.director === false, 3000).catch(() => null);
 ok('v2: host yapay zeka yönetmeni kapattı', !!featRoom);

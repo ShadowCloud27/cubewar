@@ -326,7 +326,7 @@ export const BEHAVIORS = {
     name: 'Kazma', kind: 'prop', category: 'tool', behavior: 'melee',
     baseCost: 45, priority: 18, template: 'pickaxe', held: true, grounded: false,
     keywords: ['kazma', 'pickaxe', 'madenci', 'keser'],
-    stats: S({ damage: 22, cooldown: 0.35, speed: 0, range: 2.6, gravity: 0 })
+    stats: S({ damage: 22, cooldown: 0.35, speed: 0, range: 2.6, gravity: 0, hp: 1000 })
   },
   iceSpike: {
     name: 'Buz Mızrağı', kind: 'power', category: 'magic', behavior: 'support',

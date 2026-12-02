@@ -381,8 +381,8 @@ const SAFE = (v) => (typeof v === 'number' ? v : 0x6d7788);
 // her parça, bu boyutta voxel küplerden oluşan bir ızgara olarak çizilir.
 const VOXEL = 5 / 6;
 
-export function buildVoxelModel(name, { glow = 0x35d0ff, scale = 1, center = false } = {}) {
-  const parts = M[name] || M.gun;
+export function buildVoxelModel(nameOrParts, { glow = 0x35d0ff, scale = 1, center = false } = {}) {
+  const parts = Array.isArray(nameOrParts) ? nameOrParts : (M[nameOrParts] || M.gun);
   const group = new THREE.Group();
   const mats = new Map();
   const getMat = (color) => {

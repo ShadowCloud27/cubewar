@@ -397,6 +397,8 @@ export function createCharacter({
         scale: 0.5,
         palette: [c1.getHex(), c2.getHex()]
       });
+    } else if (Array.isArray(spec.parts) && spec.parts.length) {
+      voxel = buildVoxelModel(spec.parts, { glow: c2.getHex(), scale: 0.64 });
     } else if (spec.model && HELD_MODELS.has(spec.model)) {
       voxel = buildVoxelModel(spec.model, { glow: c2.getHex(), scale: 0.64 });
     } else if (spec.model || spec.label) {
