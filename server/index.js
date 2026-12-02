@@ -1342,7 +1342,7 @@ function tick(room, dt) {
         pets: !p.alive ? [] : (p.pets || []).map((pet) => ({
           x: round2(pet.x), y: round2(pet.y), z: round2(pet.z),
           color: pet.spec.palette[0], glow: pet.spec.palette[1],
-          label: pet.spec.label, model: pet.spec.model || null
+          label: pet.spec.label, model: pet.spec.model || null, parts: Array.isArray(pet.spec.parts) ? pet.spec.parts : null
         })),
         kills: p.kills,
         deaths: p.deaths,

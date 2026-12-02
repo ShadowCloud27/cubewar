@@ -2646,7 +2646,7 @@ function assignCubeType(rnd) {
       c = null;
     }
     if (!c) {
-      c = makeCompanion(data.color, data.glow, modelName, data.label, data.input, data.combo);
+      c = makeCompanion(data.color, data.glow, modelName, data.label, data.input, data.combo, data.parts);
       c.modelName = modelName;
       this.scene.add(c.mesh);
       this.companions.set(id, c);
@@ -2872,7 +2872,7 @@ function assignCubeType(rnd) {
   }
 }
 
-function makeCompanion(color = 0xffb347, glow = 0xff6a00, modelName = '', label = '', input = '', combo = []) {
+function makeCompanion(color = 0xffb347, glow = 0xff6a00, modelName = '', label = '', input = '', combo = [], parts = null) {
   const mesh = new THREE.Group();
   if (modelName) {
     const known = COMPANION_MODELS.has(modelName);
@@ -2884,9 +2884,11 @@ function makeCompanion(color = 0xffb347, glow = 0xff6a00, modelName = '', label 
     if (Array.isArray(combo) && combo.includes('giant')) modScale *= 1.8;
     if (Array.isArray(combo) && combo.includes('mini')) modScale *= 0.6;
     const scale = baseScale * modScale;
-    const body = known
-      ? buildVoxelModel(modelName, { glow, scale, center: true })
-      : buildProceduralModel(label || modelName, { glow, scale: 0.5 * modScale, center: true, palette: [color, glow] });
+    const body = Array.isArray(parts) && parts.length
+      ? buildVoxelModel(parts, { glow, scale, center: true })
+      : (known
+        ? buildVoxelModel(modelName, { glow, scale, center: true })
+        : buildProceduralModel(label || modelName, { glow, scale: 0.5 * modScale, center: true, palette: [color, glow] }));
     // buz/ateş gibi sıfatlar renk tonu olarak uygulanır.
     const ice = /\b(buz|buzlu|ice|icy|frost|donmus)\b/.test(text) || (Array.isArray(combo) && combo.some((m) => m === 'frostbite' || m === 'ice'));
     if (ice) {
