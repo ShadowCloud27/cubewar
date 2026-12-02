@@ -1348,6 +1348,20 @@ function bindKeys() {
       toast(app.settings.minimap ? 'Mini harita açık' : 'Mini harita kapalı', 'info');
       return;
     }
+    if (e.code === 'KeyP' && !e.repeat) {
+      e.preventDefault();
+      try {
+        const canvas = world?.renderer?.domElement || document.querySelector('canvas');
+        const a = document.createElement('a');
+        a.href = canvas.toDataURL('image/png');
+        a.download = `cubewar_${Date.now()}.png`;
+        a.click();
+        toast('Ekran görüntüsü kaydedildi', 'good');
+      } catch (err) {
+        toast('Ekran görüntüsü alınamadı', 'bad');
+      }
+      return;
+    }
     if (e.code === 'Tab') {
       e.preventDefault();
       toggleScoreboard(true);
