@@ -143,6 +143,7 @@ function initPlatformSelection() {
     app.platform = savedPlatform;
     applyPlatformSettings();
     showScreen('menu');
+    maybeDailyLoginReward();
     return;
   }
 
@@ -153,6 +154,7 @@ function initPlatformSelection() {
     btn.addEventListener('click', () => {
       setPlatform(btn.dataset.platform);
       showScreen('menu');
+      maybeDailyLoginReward();
     });
   });
 }
@@ -313,6 +315,16 @@ const sfx = {
   craft() { this.tone(520, 0.08, 'sine', 0.05, 780); },
   ui() { this.tone(300, 0.04, 'sine', 0.04); }
 };
+
+function maybeDailyLoginReward() {
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    if (localStorage.getItem('cw.lastLogin') === today) return;
+    localStorage.setItem('cw.lastLogin', today);
+    setTimeout(() => showOverlay(`<h2>🎁 GÜNLÜK GİRİŞ</h2><p class="ov-sub">Bugün giriş yaptın — +5 küp bonus!</p><button class="btn primary" id="dailyLoginClose" type="button">TAMAM</button>`), 400);
+    setTimeout(() => { const b = $('#dailyLoginClose'); if (b) b.addEventListener('click', hideOverlay); }, 450);
+  } catch {}
+}
 
 // ---------------------------------------------------------------- ekran / yükleyici
 function showScreen(name) {
