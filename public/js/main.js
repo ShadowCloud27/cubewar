@@ -1982,6 +1982,14 @@ function bindNet() {
       won = msg.winner === 'A' || msg.winner === 'B' ? me?.team === msg.winner : msg.winner === me?.name;
     }
     if (won) dailyTick('win', 1);
+    // En iyi skor (localStorage)
+    try {
+      const best = Number(localStorage.getItem('cw.bestKills') || 0);
+      if (mineRow && mineRow.kills > best) {
+        localStorage.setItem('cw.bestKills', String(mineRow.kills));
+        toast(`Yeni rekor: ${mineRow.kills} öldürme!`, 'good');
+      }
+    } catch {}
     const teamLine = msg.teamScore && msg.mode?.teams
       ? `<p class="ov-sub">TAKIM A ${msg.teamScore.A || 0} — ${msg.teamScore.B || 0} TAKIM B</p>`
       : '';
