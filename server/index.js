@@ -5,6 +5,7 @@ import express from 'express';
 import { WebSocketServer } from 'ws';
 import { MAPS, mapById, genCubes, spawnPoint, respawnPoint, GROUND, groundCell, groundKey } from './maps.js';
 import { generateItem } from './ai.js';
+import { createCubeMind } from './cubemind/index.js';
 import { maskChat, checkPrompt, SAFETY_MESSAGES } from './safety.js';
 import { calcDamage, armorOf, playerElement, elementOf } from './combat.js';
 import { DIRECTOR, waveAt, createDirector, supplySpots, breatheReady, breathEffect, waveAnnouncement } from './director.js';
@@ -1363,7 +1364,7 @@ function tick(room, dt) {
 const round2 = (v) => Math.round(v * 100) / 100;
 
 // ---------------------------------------------------------------- mesajlar
-function handleMessage(room, player, msg) {
+async function handleMessage(room, player, msg) {
   switch (msg.t) {
     case 'motion': {
       const p = msg.pos;
@@ -1550,7 +1551,10 @@ function handleMessage(room, player, msg) {
         }
         return;
       }
-      const spec = generateItem(text);
+      // CubeMind v2 (AI'sız yerel): canlı üretim hattı.
+      const cm = createCubeMind({ aiJson: null });
+      const cmResult = await cm.design(text);
+      const spec = cmResult.game;
       // Hayvan/yoldaş silah slotu doldurmaz; 4 silah dolu olsa da üretilebilir.
       if (spec.behavior !== 'companion' && player.items.length + (player.building ? 1 : 0) >= 4) {
         send(player.ws, { t: 'craftResult', ok: false, reason: 'full', spec });
@@ -1914,7 +1918,7 @@ wss.on('connection', (ws) => {
     ws.isAlive = true;
   });
 
-  ws.on('message', (raw) => {
+  ws.on('message', async (raw) => {
     let msg;
     try {
       msg = JSON.parse(raw.toString());
@@ -2031,7 +2035,7 @@ wss.on('connection', (ws) => {
       return;
     }
     try {
-      handleMessage(room, player, msg);
+      await handleMessage(room, player, msg);
     } catch (err) {
       console.error('mesaj hatası', err);
     }

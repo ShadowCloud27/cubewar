@@ -150,7 +150,7 @@ const pBuild = partial?.players.find((p) => p.id === wa.id)?.building;
 ok('kısmi inşa durumu istemciye yayınlanıyor', !!pBuild && pBuild.percent > 0 && pBuild.need > 0, pBuild ? `%${pBuild.percent} · ${pBuild.need} küp eksik` : 'yok');
 
 // Kalan küpü kaz → inşa kendiliğinden tamamlanır
-await mineCells(a, [[-2, -3], [-3, -3], [-4, -3], [-2, -4], [-3, -4]], 70);
+await mineCells(a, [[-2, -3], [-3, -3], [-4, -3], [-2, -4], [-3, -4]], 90);
 const bazBuilt = await a.wait((m) => m.t === 'event' && m.kind === 'craft' && m.id === wa.id, 15000).catch(() => null);
 ok('küp gelince inşa otomatik tamamlandı', !!bazBuilt, bazBuilt?.item?.label);
 
