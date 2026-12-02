@@ -3,6 +3,14 @@
 Tüm önemli değişiklikler burada. Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/),
 sürümleme: [SemVer](https://semver.org/lang/tr/).
 
+## [1.9.18] — 2026-12-02
+
+### Yenilik
+- **Maç içi görev çipi**: HUD'un üstünde `🎯 2/3` çipi. Dokununca günlük görev
+  paneli açılır; görev tamamlanınca çip zıplar ve “✔ Görev tamam: …” bildirimi
+  çıkar. Üçü bitince ekranın ortasında “🔥 GÜNLÜK TAMAM · seri · kademe” kartı
+  kısa süre görünür. Çip menüdeki kart ile aynı veriyi gösterir.
+
 ## [1.9.17] — 2026-12-02
 
 ### Değişiklik

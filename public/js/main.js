@@ -409,6 +409,7 @@ function initDaily() {
   renderDailyButton();
   renderStreakCard();
   $('#dailyBtn')?.addEventListener('click', openDailyPanel);
+  $('#dailyChip')?.addEventListener('click', openDailyPanel);
   $('#rewardsBtn')?.addEventListener('click', openRewardsPanel);
   $('#streakCard')?.addEventListener('click', (e) => {
     if (e.target.closest('#rewardsBtn')) return;
@@ -470,9 +471,40 @@ function openRewardsPanel() {
 
 function renderDailyButton() {
   const btn = $('#dailyBtn');
-  if (!btn || !app.daily) return;
-  const done = dailyDoneCount(app.daily);
-  btn.textContent = `📅 Günlük ${done}/${app.daily.quests.length} · 🔥 ${app.daily.streak}`;
+  const d = app.daily;
+  if (!d) return;
+  const done = dailyDoneCount(d);
+  if (btn) btn.textContent = `📅 Günlük ${done}/${d.quests.length} · 🔥 ${d.streak}`;
+  // Maç içi çip: aynı ilerlemeyi HUD'da küçük tutar.
+  const chip = $('#dailyChip');
+  if (chip) {
+    chip.textContent = `🎯 ${done}/${d.quests.length}`;
+    chip.classList.toggle('complete', done >= d.quests.length && d.quests.length > 0);
+    chip.title = d.quests.map((q) => `${q.done ? '✔' : '○'} ${q.label} (${Math.min(q.progress, q.target)}/${q.target})`).join('\n');
+  }
+}
+
+// Çipte küçük bir zıplama: görev az önce tamamlandı.
+function pulseDailyChip() {
+  const chip = $('#dailyChip');
+  if (!chip) return;
+  chip.classList.remove('pop');
+  void chip.offsetWidth;
+  chip.classList.add('pop');
+  setTimeout(() => chip.classList.remove('pop'), 750);
+}
+
+// Üç görev de bitince ekranın ortasında kısa bir kutlama kartı.
+function celebrateDaily() {
+  const d = app.daily;
+  if (!d) return;
+  const info = streakInfo(d.streak);
+  const el = document.createElement('div');
+  el.className = 'daily-celebrate';
+  el.innerHTML = `<b>🔥 GÜNLÜK TAMAM</b><span>${d.streak} gün seri · ${escapeHtml(info.name)}</span><small>Yeni kademeye ${info.toNext} gün</small>`;
+  document.body.appendChild(el);
+  setTimeout(() => el.classList.add('out'), 1900);
+  setTimeout(() => el.remove(), 2500);
 }
 
 function openDailyPanel() {
@@ -503,9 +535,16 @@ function openDailyPanel() {
 // Oyun olaylarından günlük ilerleme işler.
 function dailyTick(kind, amount = 1) {
   if (!app.daily || !(amount > 0)) return;
+  const before = new Set(app.daily.quests.filter((q) => q.done).map((q) => q.id));
   const res = dailyAddProgress(app.daily, kind, amount);
   if (!res.changed) return;
   app.daily = res.state;
+  // Yeni tamamlanan her görev için maç içinde kısa bir kutlama.
+  for (const q of app.daily.quests) {
+    if (!q.done || before.has(q.id)) continue;
+    toast(`✔ Görev tamam: ${q.label} · ${dailyDoneCount(app.daily)}/${app.daily.quests.length}`, 'good');
+  }
+  pulseDailyChip();
   if (dailyAllDone(app.daily)) {
     const fin = completeDaily(app.daily);
     app.daily = fin.state;
@@ -516,6 +555,7 @@ function dailyTick(kind, amount = 1) {
         toast(`Yeni kademe: ${tierName(tierFor(app.daily.streak))} · yeni renk açıldı 🎨`, 'good');
       }
       sfx.craft();
+      celebrateDaily();
       buildSwatches();
     }
   }

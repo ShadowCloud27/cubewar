@@ -2988,3 +2988,65 @@ html[data-motion="off"] #menu::before,
 html[data-motion="off"] #platform::before { animation: none; }
 
 .logo-cube { position: relative; }
+
+/* ---------- maç içi günlük görev çipi + kutlama ---------- */
+.hud-tag.daily-chip {
+  font: 700 11px/1 var(--font, system-ui, sans-serif);
+  letter-spacing: 0.04em;
+  padding: 6px 11px;
+  cursor: pointer;
+  color: #ffe6a8;
+  background: rgba(6, 12, 24, 0.72);
+  border: 1px solid rgba(255, 207, 92, 0.45);
+  border-radius: 999px;
+  text-transform: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.hud-tag.daily-chip:active { transform: scale(0.96); }
+.hud-tag.daily-chip.complete {
+  color: #0a1020;
+  background: linear-gradient(90deg, #ffd76a, #ff8a3d);
+  border-color: transparent;
+}
+.hud-tag.daily-chip.pop { animation: dailyPop 0.72s cubic-bezier(0.2, 1.6, 0.4, 1); }
+@keyframes dailyPop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.32); box-shadow: 0 0 0 6px rgba(255, 215, 106, 0.25); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 215, 106, 0); }
+}
+
+.daily-celebrate,
+.daily-celebrate * { box-sizing: border-box; }
+.daily-celebrate {
+  position: fixed;
+  left: 50%;
+  top: 24%;
+  transform: translate(-50%, -8px);
+  z-index: 90;
+  display: grid;
+  gap: 3px;
+  text-align: center;
+  padding: 16px 26px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(255, 138, 61, 0.97), rgba(255, 77, 141, 0.97));
+  color: #1a0b06;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55), 0 0 0 3px rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+  font: 700 15px/1.15 var(--font, system-ui, sans-serif);
+  animation: dailyIn 0.34s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.daily-celebrate b { font-size: 18px; letter-spacing: 0.04em; }
+.daily-celebrate span { font-size: 14px; opacity: 0.95; }
+.daily-celebrate small { font-size: 11px; opacity: 0.8; font-weight: 600; }
+.daily-celebrate.out { animation: dailyOut 0.45s ease-in forwards; }
+@keyframes dailyIn {
+  from { opacity: 0; transform: translate(-50%, 8px) scale(0.88); }
+  to { opacity: 1; transform: translate(-50%, -8px) scale(1); }
+}
+@keyframes dailyOut {
+  to { opacity: 0; transform: translate(-50%, -26px) scale(0.96); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud-tag.daily-chip.pop { animation: none; }
+  .daily-celebrate, .daily-celebrate.out { animation: none; }
+}
