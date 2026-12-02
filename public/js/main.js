@@ -65,6 +65,7 @@ const DEFAULT_SETTINGS = {
   director: false,
   minimap: true,
   minimapZoom: 1,
+  showFps: true,
   mix: 80,
   notify: false,
   liquids: false,
@@ -2676,7 +2677,10 @@ function loop(now) {
     fpsAcc = 0;
     fpsFrames = 0;
     const chip = $('#fpsChip');
-    if (chip) chip.textContent = `${app.fps} FPS · ${app.ping} ms · ${app.settings.quality}`;
+    if (chip) {
+      chip.classList.toggle('hidden', !app.settings.showFps);
+      chip.textContent = `${app.fps} FPS · ${app.ping} ms · ${app.settings.quality}`;
+    }
   }
 
   if (app.phase === 'menu' || app.phase === 'lobby' || app.phase === 'settings' || app.phase === 'roomBrowser' || app.phase === 'platformSelect') {
