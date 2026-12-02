@@ -1547,6 +1547,8 @@ function hitMarker(dmg, kill, info = {}) {
   void hm.offsetWidth;
   hm.classList.add('hit');
   if (kill) hm.classList.add('kill');
+  if (info.headshot) sfx.tone(1200, 0.06, 'triangle', 0.07, 1800);
+  else if (info.crit) sfx.tone(900, 0.05, 'square', 0.05, 1200);
   const num = document.createElement('div');
   const el = info.element && info.element !== 'fiziksel' ? ' el-' + info.element : '';
   num.className = 'dmg-num' + (kill ? ' kill' : '') + el + (info.crit ? ' crit' : '') + (info.headshot ? ' headshot' : '') + (info.blocked ? ' blocked' : '');
