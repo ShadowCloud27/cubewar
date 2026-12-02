@@ -63,6 +63,7 @@ const DEFAULT_SETTINGS = {
   dmgNumbers: true,
   director: false,
   minimap: true,
+  minimapZoom: 1,
   mix: 80,
   notify: false,
   liquids: false,
@@ -759,6 +760,12 @@ function ensureHudExtras() {
     box.className = 'minimap';
     box.innerHTML = '<canvas width="168" height="168"></canvas><b>ARENA</b>';
     $('#hud')?.appendChild(box);
+    box.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const cur = Number(app.settings.minimapZoom) || 1;
+      app.settings.minimapZoom = Math.max(0.5, Math.min(2.5, cur + (e.deltaY < 0 ? 0.2 : -0.2)));
+      applySettings();
+    }, { passive: false });
   }
   if (!$('#directorChip')) {
     const chip = document.createElement('span');
@@ -1728,7 +1735,8 @@ function drawMinimap() {
   const g = cv?.getContext('2d');
   if (!cv || !g) return;
   const size = cv.width, R = size / 2 - 7;
-  const worldR = Math.max(10, app.mapInfo?.radius || 30);
+  const zoom = Math.max(0.5, Math.min(2.5, Number(app.settings.minimapZoom) || 1));
+  const worldR = Math.max(10, (app.mapInfo?.radius || 30) / zoom);
   const toPx = (x, z) => [size / 2 + (x / worldR) * R, size / 2 + (z / worldR) * R];
   g.clearRect(0, 0, size, size);
   g.save();
