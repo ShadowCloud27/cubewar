@@ -177,6 +177,16 @@ function finishModel(ctx, rig) {
     part[0] *= scale; part[1] *= scale; part[2] *= scale;
     part[3] *= scale; part[4] *= scale; part[5] *= scale;
   }
+  // Parçalar yerden toplanan küplerin (5/6 m) boyutunda voxel küplerden oluşsun:
+  // büyük parçalar VOXEL'in katlarına yuvarlanır, küçük detaylar olduğu gibi kalır.
+  const VOXEL = 5 / 6;
+  for (const part of ctx.parts) {
+    for (let i = 0; i < 3; i++) {
+      if (part[i] >= VOXEL * 0.5) {
+        part[i] = Math.max(VOXEL, Math.round(part[i] / VOXEL) * VOXEL);
+      }
+    }
+  }
   for (const joint of rig.joints) {
     joint.pivot = joint.pivot.map((value) => value * scale);
   }
