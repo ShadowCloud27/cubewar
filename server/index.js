@@ -1433,7 +1433,8 @@ function handleMessage(room, player, msg) {
       if (depth <= 0) return;
       player.lastMine = now;
       const layer = GROUND.layers - depth;
-      let gain = GROUND.yields[layer] || 1;
+      // Her kazma 1-10 küp verir; kazılan her "küp" ayrı ayrı uçarak gelir.
+      let gain = 1 + Math.floor(Math.random() * 10);
       // Yönetmen (21): zorlanan oyuncuya ek küp şansı.
       if ((player.tension || 0) > 0.6) gain = Math.round(gain * 1.25);
       // Dalga tablosu küp verimini belirler (ısınma cömert, final cimri).
@@ -1442,6 +1443,7 @@ function handleMessage(room, player, msg) {
         const ratio = 1 - Math.max(0, room.endsAt - now) / total;
         gain = Math.max(1, Math.round(gain * waveAt(ratio).yieldMul));
       }
+      gain = Math.max(1, Math.min(10, gain));
       const next = depth - 1;
       room.ground.set(key, next);
       player.cubes = Math.min(MAX_CUBES, player.cubes + gain);

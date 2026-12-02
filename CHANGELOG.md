@@ -3,6 +3,13 @@
 Tüm önemli değişiklikler burada. Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/),
 sürümleme: [SemVer](https://semver.org/lang/tr/).
 
+## [1.9.19] — 2026-12-02
+
+### Değişiklik
+- **Küp kazma ödülü** her kazmada 1-10 küp; kazılan küpler yavaşça ve tek tek
+  bize uçar (animasyon). Kendi kazmamızda ödül küpleri bize uçar, uzak
+  oyuncuların kazması moloz olarak dağılır.
+
 ## [1.9.18] — 2026-12-02
 
 ### Yenilik

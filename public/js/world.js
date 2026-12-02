@@ -275,42 +275,46 @@ export class World {
     const cell = this.groundTiles?.get(this.groundKey(i, j));
     if (!removed || !cell) return;
     // Kazılan katmanın küpleri oyuncuya doğru uçar; böylece "yerden eksildi,
-    // bana geçti" hissi net olur. Uzaktaki oyuncuların kazması moloz olarak dağılır.
-    if (incoming) this.spawnTransferCubes(cell, gain);
-    else this.spawnGroundChunks([cell], 4, 0.6);
+    // bana geçti" hissi net olur. Kendi kazmamızda ödül küpleri bize uçar,
+    // uzak oyuncuların kazması moloz olarak dağılır.
+    if (incoming) this.spawnGroundChunks([cell], 4, 0.6);
+    else this.spawnTransferCubes(cell, gain);
   }
 
   spawnTransferCubes(cell, gain) {
-    const count = Math.max(1, Math.min(20, Math.round(gain * 2)));
+    // Her kazma 1-10 küp verir; bu küpler yavaşça ve tek tek bize uçar.
+    const count = Math.max(1, Math.min(10, Math.round(gain)));
     const geo = new THREE.BoxGeometry(0.15, 0.15, 0.15);
-    const mat = new THREE.MeshStandardMaterial({
+    const baseMat = new THREE.MeshStandardMaterial({
       color: 0xffcf5c,
       emissive: 0xffa41f,
-      emissiveIntensity: 0.45,
+      emissiveIntensity: 0.55,
       roughness: 0.45,
       metalness: 0.15,
       transparent: true
     });
-    const mesh = new THREE.InstancedMesh(geo, mat, count);
-    mesh.frustumCulled = false;
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.scene.add(mesh);
-    const chunks = [];
+    // Her küp ayrı bir debris girdisi olarak sırayla kalkar (tek tek hissi).
     for (let n = 0; n < count; n++) {
-      const a = (n / count) * Math.PI * 2;
-      chunks.push({
+      const mesh = new THREE.InstancedMesh(geo, baseMat.clone(), 1);
+      mesh.frustumCulled = false;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.scene.add(mesh);
+      const a = (n / Math.max(1, count)) * Math.PI * 2;
+      const chunk = {
         x: cell.x + (Math.random() - 0.5) * 2.4,
         y: 0.2 + Math.random() * 0.2,
         z: cell.z + (Math.random() - 0.5) * 2.4,
         sx: 1, sy: 1, sz: 1,
-        vx: Math.cos(a) * (1.2 + Math.random()),
-        vy: 2.4 + Math.random() * 1.4,
-        vz: Math.sin(a) * (1.2 + Math.random()),
+        vx: Math.cos(a) * (1.0 + Math.random() * 0.6),
+        vy: 2.0 + Math.random() * 1.0,
+        vz: Math.sin(a) * (1.0 + Math.random() * 0.6),
         rx: Math.random() * 3, ry: Math.random() * 3, rz: Math.random() * 3,
-        rvx: (Math.random() - 0.5) * 10, rvy: (Math.random() - 0.5) * 10
-      });
+        rvx: (Math.random() - 0.5) * 8, rvy: (Math.random() - 0.5) * 8
+      };
+      // Sıralı kalkış: her küp bir öncekinden ~90 ms sonra hareket eder.
+      const delay = n * 0.09;
+      this.debris.push({ mesh, chunks: [chunk], life: 2.0 + delay, maxLife: 2.0, homing: true, delay, elapsed: 0 });
     }
-    this.debris.push({ mesh, chunks, life: 0.95, maxLife: 0.95, homing: true });
   }
 
   // Küp yerleştirme (özellik: zemin örme). Kazılmış en üst katmanı geri açar.
@@ -417,6 +421,12 @@ export class World {
     const s = new THREE.Vector3();
     for (let n = this.debris.length - 1; n >= 0; n--) {
       const d = this.debris[n];
+      d.elapsed = (d.elapsed || 0) + dt;
+      const delay = d.delay || 0;
+      if (d.elapsed < delay) {
+        // Henüz kalkmadı: bekle, yaşam süresini azaltma.
+        continue;
+      }
       d.life -= dt;
       if (d.life <= 0) {
         this.scene.remove(d.mesh);
@@ -432,12 +442,13 @@ export class World {
           // Oyuncuya çekilir: yerden alınan küpler envantere "akar".
           const dx = target.x - c.x, dy = target.y + 1.15 - c.y, dz = target.z - c.z;
           const len = Math.hypot(dx, dy, dz) || 1;
-          const pull = 26;
+          // Yavaş ve tek tek: düşük çekim, daha yumuşak sönüm.
+          const pull = 12;
           c.vx += (dx / len) * pull * dt;
           c.vy += (dy / len) * pull * dt;
           c.vz += (dz / len) * pull * dt;
-          c.vx *= 0.9; c.vy *= 0.9; c.vz *= 0.9;
-          const shrink = Math.max(0.05, d.life / d.maxLife);
+          c.vx *= 0.86; c.vy *= 0.86; c.vz *= 0.86;
+          const shrink = Math.max(0.12, d.life / d.maxLife);
           c.sx = shrink; c.sy = shrink; c.sz = shrink;
         } else {
           c.vy -= 22 * dt;
