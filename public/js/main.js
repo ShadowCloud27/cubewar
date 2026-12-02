@@ -530,6 +530,16 @@ function celebrateDaily() {
   el.className = 'daily-celebrate';
   el.innerHTML = `<b>🔥 GÜNLÜK TAMAM</b><span>${d.streak} gün seri · ${escapeHtml(info.name)}</span><small>Yeni kademeye ${info.toNext} gün</small>`;
   document.body.appendChild(el);
+  // Konfeti patlaması
+  for (let i = 0; i < 36; i++) {
+    const c = document.createElement('span');
+    c.className = 'confetti';
+    c.style.left = `${50 + (Math.random() - 0.5) * 60}%`;
+    c.style.background = `hsl(${Math.random() * 360},90%,60%)`;
+    c.style.animationDelay = `${Math.random() * 0.3}s`;
+    document.body.appendChild(c);
+    setTimeout(() => c.remove(), 2200);
+  }
   setTimeout(() => el.classList.add('out'), 1900);
   setTimeout(() => el.remove(), 2500);
 }
