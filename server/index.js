@@ -279,8 +279,7 @@ function makePlayer(id, ws, name, color) {
     active: 0,
     cool: {},
     building: null,
-    companionSpec: null,
-    companion: null,
+    pets: [],
     team: null,
     kills: 0,
     deaths: 0,
@@ -486,8 +485,7 @@ function placePlayers(room) {
     p.active = 0;
     p.cool = {};
     p.building = null;
-    p.companion = null;
-    p.companionSpec = null;
+    p.pets = [];
     p.kills = 0;
     p.deaths = 0;
     p.lastDamage = 0;
@@ -522,7 +520,7 @@ function enterLiveRound(room, player) {
   player.pos = { x: sp.x || 0, y: 0, z: sp.z || 0 };
   Object.assign(player, {
     hp: 100, alive: true, cubes: 0, items: [], active: 0, cool: {}, building: null,
-    companion: null, companionSpec: null, kills: 0, deaths: 0, lastDamage: 0,
+    pets: [], kills: 0, deaths: 0, lastDamage: 0,
     respawnAt: 0, invulnUntil: Date.now() + 2000, zoneTick: 0,
     tension: 0,
     stats: { mined: 0, crafted: 0, shots: 0, hits: 0, damage: 0 },
@@ -615,8 +613,7 @@ function backToLobby(room) {
     p.cubes = 0;
     p.items = [];
     p.building = null;
-    p.companion = null;
-    p.companionSpec = null;
+    p.pets = [];
   }
   room.ground = new Map();
   syncRoom(room);
@@ -704,7 +701,6 @@ function damage(room, victim, amount, attacker, opts = {}) {
     // Respawn kapalı modlarda (survival / battle royale) oyuncu tur boyunca ölü kalır.
     victim.respawnAt = mode.respawn === false ? Infinity : Date.now() + 3000;
     victim.building = null;
-    victim.companion = null;
     victim.streak = 0;
     emit(room, { kind: 'death', id: victim.id, x: victim.pos.x, y: victim.pos.y + 1.2, z: victim.pos.z, dmg: Math.round(dealt), by: attacker?.id ?? null, respawnIn: mode.respawn === false ? 0 : 3 });
     if (attacker && attacker !== victim) {
@@ -908,20 +904,14 @@ function tickProjectiles(room, dt) {
 // oyuncu) yakınsa doğrudan üstüne yürür; menzile girince ısırır ya da ateş eder.
 // Düşman yokken sahibinin yanındaki sabit yuvasında bekler.
 const PET_ENGAGE = 26; // m: bu mesafedeki düşmana dalar
+const PET_MAX = 4; // oyuncu başına en fazla evcil hayvan
 
 function tickCompanions(room, dt, now) {
   for (const p of room.players.values()) {
-    if (!p.alive || !p.companionSpec) {
-      p.companion = null;
-      continue;
-    }
-    if (!p.companion) {
-      const side = Math.random() * Math.PI * 2;
-      p.companion = { x: p.pos.x + Math.cos(side) * 2, y: p.pos.y + 1.2, z: p.pos.z + Math.sin(side) * 2, side, lastFire: 0 };
-    }
-
-    const spec = p.companionSpec;
-    const c = p.companion;
+    if (!p.alive || !p.pets || !p.pets.length) continue;
+    // Her hayvan kendi hedefini seçer; aynı anda 4 taneye kadar dalabilirler.
+    for (const c of p.pets) {
+    const spec = c.spec;
     const stats = spec.stats || {};
     const melee = !stats.ranged;
     const reach = melee ? 2.0 : Math.min(20, stats.range || 18);
@@ -987,6 +977,7 @@ function tickCompanions(room, dt, now) {
         { x: target.pos.x - c.x, y: target.pos.y + 1 - c.y, z: target.pos.z - c.z },
         spec, { fromCompanion: true, ttl: 2.6 });
       emit(room, { kind: 'petFire', id: p.id, x: c.x, y: c.y, z: c.z });
+    }
     }
   }
 }
@@ -1178,6 +1169,13 @@ function tick(room, dt) {
         p.alive = true;
         p.lastDamage = now;
         p.invulnUntil = now + 1500; // doğma koruması
+        // Hayvanlar ölümde kaybolmaz; sahibiyle birlikte yeni noktada belirir.
+        for (const pet of p.pets || []) {
+          const a = Math.random() * Math.PI * 2;
+          pet.x = p.pos.x + Math.cos(a) * 2;
+          pet.z = p.pos.z + Math.sin(a) * 2;
+          pet.y = 1.3;
+        }
         emit(room, { kind: 'respawn', id: p.id, x: sp.x, z: sp.z });
         send(p.ws, { t: 'spawn', pos: [sp.x, 0, sp.z] });
       }
@@ -1213,11 +1211,10 @@ function tick(room, dt) {
           const item = b.spec;
           p.building = null;
           if (item.behavior === 'companion') {
-            // Hayvan/yoldaş silah slotuna girmez: ayrı evcil hayvan yuvası.
-            // Yeni hayvan eskiyi değiştirir; silah slotları ve seçili silah bozulmaz.
-            p.companionSpec = item;
+            // Hayvan/yoldaş silah slotuna girmez: ayrı evcil hayvan yuvası (en fazla 4).
+            p.pets = p.pets || [];
             const side = Math.random() * Math.PI * 2;
-            p.companion = { x: p.pos.x + Math.cos(side) * 2, y: p.pos.y + 1.2, z: p.pos.z + Math.sin(side) * 2, side, lastFire: 0 };
+            p.pets.push({ spec: item, x: p.pos.x + Math.cos(side) * 2, y: p.pos.y + 1.2, z: p.pos.z + Math.sin(side) * 2, side, lastFire: 0 });
             emit(room, { kind: 'petJoin', id: p.id, name: p.name, label: item.label });
           } else {
             // Slot sirasi korunur: 1. slot hep ilk silah kalir, dolunca yeni uretim reddedilir
@@ -1334,9 +1331,11 @@ function tick(room, dt) {
           model: i.model || null
         })),
         active: p.active,
-        companion: p.companion
-          ? { x: round2(p.companion.x), y: round2(p.companion.y), z: round2(p.companion.z), color: p.companionSpec.palette[0], glow: p.companionSpec.palette[1], label: p.companionSpec.label, model: p.companionSpec.model || null }
-          : null,
+        pets: !p.alive ? [] : (p.pets || []).map((pet) => ({
+          x: round2(pet.x), y: round2(pet.y), z: round2(pet.z),
+          color: pet.spec.palette[0], glow: pet.spec.palette[1],
+          label: pet.spec.label, model: pet.spec.model || null
+        })),
         kills: p.kills,
         deaths: p.deaths,
         element: p.element || 'fiziksel',
@@ -1547,6 +1546,11 @@ function handleMessage(room, player, msg) {
         send(player.ws, { t: 'craftResult', ok: false, reason: 'full', spec });
         return;
       }
+      // En fazla 4 evcil hayvan: yuvada yer yoksa üretim reddedilir.
+      if (spec.behavior === 'companion' && (player.pets?.length || 0) >= PET_MAX) {
+        send(player.ws, { t: 'craftResult', ok: false, reason: 'pets', spec });
+        return;
+      }
       // KISMI ÜRETİM: elindeki küp yetmezse "olmuyor" denmez.
       // Elindeki tüm küple inşaya başlanır, ilerleme yüzdesi gösterilir,
       // kazıp küp buldukça inşa kaldığı yerden tamamlanır.
@@ -1639,12 +1643,21 @@ function handleMessage(room, player, msg) {
         return;
       }
 
-      if (spec.behavior === 'companion') {
-        const c = player.companion;
-        if (!c) return;
-        const target = { x: player.pos.x + d.x * 10, y: player.pos.y + 1.2, z: player.pos.z + d.z * 10 };
-        spawnProjectile(room, player, { x: c.x, y: c.y, z: c.z },
-          { x: target.x - c.x, y: target.y - c.y, z: target.z - c.z }, spec, { fromCompanion: true });
+      // Tek kullanımlık: mermi 3'lü seri atış yapar, iksir iyileştirir; sonra tükenir.
+      if (spec.behavior === 'consumable') {
+        if (spec.effect === 'burst') {
+          const a0 = Math.atan2(d.x, d.z);
+          for (let i = -1; i <= 1; i++) {
+            const a = a0 + i * 0.1;
+            spawnProjectile(room, player, origin, { x: Math.sin(a), y: d.y, z: Math.cos(a) }, spec, { ttl: 2.2 });
+          }
+        } else {
+          player.hp = Math.min(100, player.hp + (spec.stats.selfHeal || 45));
+          emit(room, { kind: 'heal', id: player.id, x: player.pos.x, y: player.pos.y + 1, z: player.pos.z });
+        }
+        const idx = player.items.indexOf(spec);
+        if (idx >= 0) player.items.splice(idx, 1);
+        player.active = Math.max(0, Math.min(player.items.length - 1, idx > 0 ? idx - 1 : 0));
         return;
       }
 

@@ -673,6 +673,7 @@ function renderCraftResult(res) {
     if (res.reason === 'dead') why = 'Ölüyken üretemezsin. Doğmanı bekle.';
     if (res.reason === 'full') why = 'Envanter dolu (4/4). Bir slotu kullan ya da maçı bekle.';
     if (res.reason === 'busy') why = 'Zaten bir şey inşa ediyorsun. Bitmesini bekle.';
+    if (res.reason === 'pets') why = 'En fazla 4 hayvan çağırabilirsin. Yeni turda ya da biri öldükten sonra dene.';
     if (res.reason === 'unsafe') why = escapeHtml(res.message || 'Bu istek güvenlik süzgecine takıldı. Başka bir şey yazabilirsin.');
     card.innerHTML = `${close}<h4>ÜRETİM</h4><p class="build-note">${why}</p>`;
   } else {
@@ -1545,9 +1546,9 @@ function bindNet() {
     // Evcil hayvan yuvası: silah slotlarından ayrı, HUD'da tek etiket.
     const petChip = $('#petChip');
     if (petChip) {
-      const pet = msg.players?.find((p) => p.id === app.myId)?.companion;
-      petChip.classList.toggle('hidden', !pet);
-      if (pet) petChip.textContent = `🐾 ${pet.label || 'Yoldaş'}`;
+      const pets = msg.players?.find((p) => p.id === app.myId)?.pets || [];
+      petChip.classList.toggle('hidden', !pets.length);
+      if (pets.length) petChip.textContent = `🐾 ${pets.map((pet) => pet.label || 'Yoldaş').join(' · ')}`;
     }
     // Yönetmen dalgası HUD'da görünür (özellik 21).
     const dchip = $('#directorChip');

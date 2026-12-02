@@ -2414,6 +2414,7 @@ function assignCubeType(rnd) {
 
     // uzak oyuncular
     const seen = new Set();
+    const seenPets = new Set();
     for (const p of players) {
       if (p.id === this.myId) {
         this.local.hp = p.hp;
@@ -2427,7 +2428,7 @@ function assignCubeType(rnd) {
             this.me.setItem(held);
           }
         }
-        this.syncCompanion(p.id, p.companion, dt);
+        this.syncPets(p, dt, seenPets);
         continue;
       }
       seen.add(p.id);
@@ -2465,8 +2466,20 @@ function assignCubeType(rnd) {
         camera: this.camera
       });
 
-      // yoldaş
-      this.syncCompanion(p.id, p.companion, dt);
+      // yoldaşlar
+      this.syncPets(p, dt, seenPets);
+    }
+
+    // Artık gelmeyen hayvanları sahneden kaldır
+    for (const key of [...this.companions.keys()]) {
+      if (!seenPets.has(key)) {
+        const old = this.companions.get(key);
+        if (old) {
+          this.scene.remove(old.mesh);
+          disposeModel(old.mesh);
+          this.companions.delete(key);
+        }
+      }
     }
 
     for (const [id, r] of this.remotes) {
@@ -2587,6 +2600,16 @@ function assignCubeType(rnd) {
     const i = Math.round(x / 5);
     const j = Math.round(z / 5);
     return this.liquidMeshes.get(i + ',' + j)?.userData?.liquid || null;
+  }
+
+  // Birden çok evcil hayvan: her pet ayrı anahtarla çizilir (en fazla 4).
+  syncPets(p, dt, seen) {
+    const pets = p.pets || (p.companion ? [p.companion] : []);
+    pets.forEach((pet, i) => {
+      const key = p.id + ':pet' + i;
+      seen.add(key);
+      this.syncCompanion(key, pet, dt);
+    });
   }
 
   // Yoldas/cin gorunumu (yerel oyuncu dahil)

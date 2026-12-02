@@ -156,6 +156,10 @@ const CATEGORIES = {
   consumable2: { base: 15, behavior: "support", glow: 0x84c7c4 },
   // Cagirma: buyuk yaratik cagirir
   summon: { base: 100, behavior: "companion", glow: 0xb06bff },
+  // Tek kullanımlık tüketilebilir (iksir, ilaç): kullanınca envanterden düşer.
+  consumable: { base: 25, behavior: "consumable", glow: 0x6ee7a8 },
+  // Mermi paketi: kullanınca 3'lü seri atış yapar ve tükenir.
+  ammo: { base: 18, behavior: "consumable", glow: 0xffcf5c },
   // Yapi: duvar, kopru, kule
   structure: { base: 55, behavior: "defense", glow: 0x9aa7b8 },
   // Alet/cihaz: kanca, radar, kalkan ureteci
@@ -225,9 +229,12 @@ const CONCEPTS = [
   // COMPANION ANIMALS - key names for recognition
   // These are recognizable animals/pets that function as companions
   { cats: "companion", keys: ["aslan", "aslan kavgalı", "lion", "tiger", "leopard", "kavgalı aslan", "kopek", "hund", "dog", "horse", "at", "atlı"] },
+  // Tek kullanımlık malzemeler: mermi seri atış yapar, iksir tek seferlik iyileştirir.
+  { cats: "ammo", keys: ["mermi", "kursun", "bullet", "ammo", "sarjor", "magazine", "top mermisi", "fisek", "ok demeti"] },
+  { cats: "consumable", keys: ["iksir", "ilac", "potion", "tek kullanimlik", "sifa paketi", "medkit", "enerji icecegi"] },
   // ---- TURKCE KAVRAMLAR (Turkce karakter yazmadan, norm() sadelestirir) ----
   { cats: "melee", keys: ["kilic", "bicak", "balta", "mizrak", "sopa", "hancer", "pala", "kama", "tirpan", "teber", "kilici"] },
-  { cats: "weapon", keys: ["tabanca", "tufek", "silah", "mermi", "pompali", "makineli", "av tufegi", "revolver", "top tufegi"] },
+  { cats: "weapon", keys: ["tabanca", "tufek", "silah", "pompali", "makineli", "av tufegi", "revolver", "top tufegi"] },
   { cats: "explosive", keys: ["bomba", "el bombasi", "roket", "bazuka", "mayin", "dinamit", "patlayici", "hava roketi"] },
   { cats: "fireball", keys: ["ates", "ates topu", "alev", "yangin", "atesli", "ates puskurten"] },
   { cats: "frostbite", keys: ["buz", "kar topu", "dondurucu", "buzul", "buzlanma", "kar firtinasi"] },
@@ -558,6 +565,9 @@ function generateItem(rawText) {
     else if (catKey === "hurl" || catKey === "trap") model = "bomb";
     else if (catKey === "consumable2") model = "staff";
     else if (catKey === "pressable") model = "jetpack";
+    else if (catKey === "vehicle" && !beastModel) model = "tank";
+    else if (catKey === "consumable") model = "staff";
+    else if (catKey === "ammo") model = "bomb";
     else if (!beastModel && ["animal", "pet", "companion", "rideable"].includes(catKey)) model = "wolf";
   }
   if (!catKey) {
@@ -602,6 +612,8 @@ function generateItem(rawText) {
 
   // davranis / istatistik
   let behavior = cat.behavior;
+  // Tek kullanımlık etkisi: mermi seri atış, iksir iyileştirme.
+  let effect = catKey === "ammo" ? "burst" : catKey === "consumable" ? "heal" : null;
   let gravity = -1.2;
   let splash = element ? element.splash : 0;
   let chain = element && element.chain ? element.chain : 0;
@@ -668,6 +680,11 @@ function generateItem(rawText) {
     speed = 0;
     cooldown = 1.5;
   }
+  if (behavior === "consumable") {
+    speed = 0;
+    gravity = -1.2;
+    cooldown = 1.1;
+  }
 
   const damageBase = 16 + Math.min(4, Math.max(1, hits.length)) * 2.4;
   let damage = Math.max(1, Math.round(damageBase * (cost / 100) * (behavior === "melee" ? 1.3 : 1)));
@@ -718,7 +735,7 @@ function generateItem(rawText) {
   }
   const duration = Math.max(1.2, Math.min(6, Math.round((cost / 40) * 10) / 10));
   const id = hashText(label) % 100000;
-  const selfHeal = catKey === "medic" || catKey === "food" ? 35 : 0;
+  const selfHeal = catKey === "medic" || catKey === "food" ? 35 : (behavior === "consumable" && effect === "heal" ? 45 : 0);
   const stats = {
     damage,
     cooldown,
@@ -754,6 +771,7 @@ function generateItem(rawText) {
     cost,
     category: catKey,
     behavior,
+    effect,
     duration,
     power: Math.max(1, Math.round(cost / 10)),
     stats,
