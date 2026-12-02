@@ -395,14 +395,15 @@ export function buildVoxelModel(nameOrParts, { glow = 0x35d0ff, scale = 1, cente
   const mats = new Map();
   const getMat = (color) => {
     // Material cache anahtarı renk + yüzey parametrelerini içerir.
-    const key = SAFE(color) + ':r0.62:m0.18';
+    const safeColor = SAFE(color);
+    const key = safeColor + ':r0.62:m0.18';
     if (!mats.has(key)) {
       const mat = new THREE.MeshStandardMaterial({
-        color: key,
+        color: safeColor,
         roughness: 0.62,
         metalness: 0.18,
         flatShading: true,
-        emissive: new THREE.Color(key).multiplyScalar(0.07)
+        emissive: new THREE.Color(safeColor).multiplyScalar(0.07)
       });
       mats.set(key, mat);
     }
