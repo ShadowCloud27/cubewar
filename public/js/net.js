@@ -36,15 +36,36 @@ export class Net {
     for (const fn of this.handlers.get(type) || []) fn(payload);
   }
 
-  connect() {
+  // Render ücretsiz planda servis uykuya geçebiliyor; ilk bağlantı 30–60 sn
+  // sürebilir. Bu yüzden zaman aşımı dışarıdan verilebilir.
+  connect(timeoutMs = 20000) {
     return new Promise((resolve, reject) => {
+      // Önceki yarım kalmış soket varsa kapat: geç açılıp kuyruğu karıştırmasın.
+      if (this.ws) {
+        try {
+          this.ws.onopen = null;
+          this.ws.onclose = null;
+          this.ws.onerror = null;
+          this.ws.onmessage = null;
+          this.ws.close();
+        } catch {
+          /* yoksay */
+        }
+      }
       try {
         this.ws = new WebSocket(this.url);
       } catch (err) {
         reject(err);
         return;
       }
-      const timeout = setTimeout(() => reject(new Error('timeout')), 9000);
+      const timeout = setTimeout(() => {
+        try {
+          this.ws?.close();
+        } catch {
+          /* yoksay */
+        }
+        reject(new Error('timeout'));
+      }, timeoutMs);
 
       this.ws.onopen = () => {
         clearTimeout(timeout);

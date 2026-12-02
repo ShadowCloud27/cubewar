@@ -968,17 +968,47 @@ async function joinGame(code, opts = {}) {
   localStorage.setItem('cw.name', name);
   localStorage.setItem('cw.color', app.color);
 
-  showLoader('Arena bağlanıyor…');
-  try {
-    if (!net.isOpen) await net.connect();
-    net.send('join', { name, color: app.color, code: code || '', quick: !!opts.quick, token: reconnectToken() });
-    if (code) localStorage.setItem('cw.lastRoom', code.toUpperCase());
-    hideLoader();
-  } catch (err) {
-    hideLoader();
-    toast('Sunucuya bağlanılamadı. İnternetini kontrol et.', 'bad');
-    console.error('join error', err);
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    showLoader(attempt === 1 ? 'Arena bağlanıyor…' : `Sunucu uyanıyor… ${attempt}/3`);
+    try {
+      // Render ücretsiz plan: uykudaki servis 30–60 sn'de açılır, bu yüzden
+      // ilk deneme uzun bekler ve toplam üç kez denenir.
+      if (!net.isOpen) await net.connect(attempt === 1 ? 20000 : 40000);
+      net.send('join', { name, color: app.color, code: code || '', quick: !!opts.quick, token: reconnectToken() });
+      if (code) localStorage.setItem('cw.lastRoom', code.toUpperCase());
+      hideLoader();
+      return;
+    } catch (err) {
+      lastErr = err;
+      try {
+        net.ws?.close();
+      } catch {
+        /* yoksay */
+      }
+      if (attempt < 3) await new Promise((r) => setTimeout(r, 1500));
+    }
   }
+  hideLoader();
+  toast('Sunucuya bağlanılamadı. Sunucu uyanıyor olabilir.', 'bad');
+  showOverlay(`<h2>SUNUCUYA ULAŞILAMADI</h2>
+    <p class="ov-sub">Sunucu uykuya geçmiş olabilir; ilk açılış 30–60 saniye sürebilir.</p>
+    <button class="btn primary" id="retryJoin" type="button">TEKRAR DENE</button>`);
+  $('#retryJoin')?.addEventListener('click', () => {
+    hideOverlay();
+    joinGame(code, opts);
+  });
+  console.error('join error', lastErr);
+}
+
+// Sayfa açılırken sunucuyu dürt: oyuncu oyna dediğinde servis uyanık olsun.
+function wakeServer() {
+  if (!/^https?:/.test(location.protocol)) return;
+  fetch('/healthz', { cache: 'no-store' }).catch(() => {});
+  // Menüdeyken soketi arka planda kur: oyna'ya basınca bekleme olmasın.
+  setTimeout(() => {
+    if (!net.isOpen) net.connect(40000).catch(() => {});
+  }, 900);
 }
 
 // ---------------------------------------------------------------- üretim
@@ -2702,6 +2732,7 @@ function boot() {
   bindNet();
   checkAgeGate();
   initAds();
+  wakeServer();
 
   window.__cw = { world, app, net };
   registerServiceWorker();

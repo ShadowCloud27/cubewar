@@ -696,16 +696,11 @@ export function createCharacter({
           shoulder = -0.12 + Math.sin(ph) * 0.3 * run * (1 - raise) + recoil * 0.3;
           elbow = 0.38 + Math.max(0, Math.sin(ph)) * 0.16 * (1 - raise);
         }
-      } else if (hasGun || aim > 0.4) {
-        // sol kol: silahta namlunun altını destekler, kılıçta gövdeye yakın durur
-        if (isMelee) {
-          shoulder = -0.5 + Math.sin(ph) * 0.35 * run;
-          elbow = 0.6;
-        } else {
-          const support = Math.max(aim, 0.7);
-          shoulder = lerp(-0.85, -1.2, support) + pitch * 0.5 * support;
-          elbow = lerp(1.05, 0.95, support);
-        }
+      } else if (isMelee && (hasGun || aim > 0.4)) {
+        // Sol kol silahı desteklemez: silah tek elde durur, diğer kol doğal
+        // pozunda kalır. Kılıçta sadece gövdeye yakın durur.
+        shoulder = -0.5 + Math.sin(ph) * 0.35 * run;
+        elbow = 0.6;
       } else {
         shoulder = Math.sin(ph) * 0.55 * run - 0.06;
         elbow = 0.22 + Math.abs(Math.sin(ph)) * 0.22 * run;

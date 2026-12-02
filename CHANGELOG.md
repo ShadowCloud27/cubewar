@@ -3,6 +3,16 @@
 Tüm önemli değişiklikler burada. Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/),
 sürümleme: [SemVer](https://semver.org/lang/tr/).
 
+## [1.9.16] — 2026-12-02
+
+### Düzeltmeler
+- **“Sunucuya bağlanılamadı”**: uyuyan Render servisi 9 sn'lik zaman aşımına
+  takılıyordu. Bağlantı artık 20 sn (sonraki denemeler 40 sn) bekliyor, toplam
+  3 kez deneniyor, sayfa açılışında sunucu dürtülüyor ve soket arka planda önden
+  kuruluyor. Başarısızsa “TEKRAR DENE” düğmesi çıkıyor.
+- **Tek kol silah tutuyor**: silah varken sol kol da namluyu destekliyordu
+  (iki kol birden kalkıyordu); sol kol artık doğal pozunda kalıyor.
+
 ## [1.9.15] — 2026-12-02
 
 ### Düzeltmeler
