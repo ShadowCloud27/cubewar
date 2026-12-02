@@ -49,6 +49,7 @@ const PET_LABELS = {
 
 const DEFAULT_SETTINGS = {
   quality: 'medium',
+  mineProfile: 'medium',
   colorblind: false,
   motion: false,
   haptics: true,
@@ -297,7 +298,12 @@ const sfx = {
   hit() { this.tone(880, 0.05, 'triangle', 0.06, 1320); },
   kill() { this.tone(660, 0.1, 'sawtooth', 0.06, 990); },
   boom() { this.tone(120, 0.24, 'sawtooth', 0.08, 40); },
-  mine() { this.tone(180, 0.05, 'square', 0.03, 120); },
+  mine() {
+    const p = app?.settings?.mineProfile || 'medium';
+    if (p === 'light') this.tone(220, 0.04, 'square', 0.02, 160);
+    else if (p === 'heavy') this.tone(140, 0.07, 'sawtooth', 0.05, 90);
+    else this.tone(180, 0.05, 'square', 0.03, 120);
+  },
   craft() { this.tone(520, 0.08, 'sine', 0.05, 780); },
   ui() { this.tone(300, 0.04, 'sine', 0.04); }
 };
@@ -1100,7 +1106,8 @@ function updateMining() {
     app.nextMine = performance.now() + 190;
     net.send('mine', { i: target.i, j: target.j });
     sfx.mine();
-    haptic(6);
+    const hp = app.settings?.mineProfile === 'light' ? 3 : app.settings?.mineProfile === 'heavy' ? 10 : 6;
+    haptic(hp);
   }
 }
 
