@@ -1,7 +1,7 @@
 // CubeWar service worker (v2 / özellik 26): kabuk önbelleği + çevrimdışı açılış.
 // Oyun sunucusu WebSocket ile çalışır; çevrimdışıyken kabuk açılır ve bağlantı
 // kurulamadığında kullanıcıya "çevrimdışısın" ekranı gösterilir.
-const CACHE = 'cubewar-shell-v4-11';
+const CACHE = 'cubewar-shell-v4-12';
 const SHELL = [
   '/',
   '/index.html',
@@ -14,6 +14,7 @@ const SHELL = [
   '/js/character.js',
   '/js/motion.js',
   '/js/daily.js',
+  '/js/recipes.js',
   '/js/models.js',
   '/js/procmodel.js',
   '/js/textures.js',

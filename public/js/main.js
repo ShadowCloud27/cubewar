@@ -16,6 +16,7 @@ import {
   tierFor,
   tierName
 } from './daily.js';
+import { RECIPE_GROUPS } from './recipes.js';
 import { initAds, maybeShowInterstitial, showRewarded, isNativeApp } from './ads.js';
 
 // ---------------------------------------------------------------- temel yardımcılar
@@ -2390,8 +2391,44 @@ function updateAutoShoot(dt) {
 }
 
 // ---------------------------------------------------------------- v2.2 canlı dünya
+// Zanaat defteri: hazır tarifler, dokununca yazı kutusuna gelir.
+function openRecipeBook(groupId) {
+  const current = RECIPE_GROUPS.find((g) => g.id === groupId) || RECIPE_GROUPS[0];
+  const tabs = RECIPE_GROUPS.map(
+    (g) => `<button class="recipe-tab${g.id === current.id ? ' active' : ''}" data-group="${g.id}" type="button">${g.icon} ${escapeHtml(g.name)}</button>`
+  ).join('');
+  const rows = current.items
+    .map(
+      (r) => `<button class="recipe-row" type="button" data-text="${escapeHtml(r.text)}">
+        <span class="recipe-name">${escapeHtml(r.label)}</span>
+        <span class="recipe-kind">${escapeHtml(r.kind)}</span>
+        <em>${r.cost}◆</em>
+      </button>`
+    )
+    .join('');
+  showOverlay(`<h2>📖 ZANAAT DEFTERİ</h2>
+    <p class="ov-sub small">Bir tarife dokun: yazı kutusuna gelir. ÜRET'e basınca küpün kadarı hemen inşa edilir, kalanı küp buldukça tamamlanır.</p>
+    <div class="recipe-tabs">${tabs}</div>
+    <div class="recipe-list">${rows}</div>
+    <button class="btn ghost" id="recipeClose" type="button">KAPAT</button>`);
+  for (const tab of $$('.recipe-tab')) {
+    tab.addEventListener('click', () => openRecipeBook(tab.dataset.group));
+  }
+  for (const row of $$('.recipe-row')) {
+    row.addEventListener('click', () => {
+      const input = $('#craftInput');
+      if (input) input.value = row.dataset.text || '';
+      hideOverlay();
+      input?.focus();
+      toast(`${row.dataset.text} · ÜRET'e bas`, 'info');
+    });
+  }
+  $('#recipeClose')?.addEventListener('click', hideOverlay);
+}
+
 function bindHud() {
   $('#craftBtn')?.addEventListener('click', submitCraft);
+  $('#recipeBtn')?.addEventListener('click', () => openRecipeBook());
 
   $('#chatToggle')?.addEventListener('click', () => {
     if ($('#chatEntry')?.classList.contains('hidden')) openChat();

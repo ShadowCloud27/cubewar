@@ -968,6 +968,91 @@ input::placeholder {
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
 }
 
+.recipe-open {
+  flex: 0 0 auto;
+  font-size: 16px;
+  padding: 0 12px;
+}
+
+.recipe-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  margin: 10px 0;
+  justify-content: flex-start;
+  scrollbar-width: none;
+}
+
+.recipe-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.recipe-tab {
+  flex: 0 0 auto;
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #f5f7ff;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.recipe-tab.active {
+  background: linear-gradient(180deg, #7fe6ff, #23b6e8);
+  color: #06121f;
+  border-color: transparent;
+}
+
+.recipe-list {
+  display: grid;
+  gap: 6px;
+  max-height: 44vh;
+  overflow-y: auto;
+  margin: 0 0 12px;
+}
+
+.recipe-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #f5f7ff;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.recipe-row:active {
+  background: rgba(127, 230, 255, 0.18);
+}
+
+.recipe-name {
+  font-weight: 800;
+  font-size: 13px;
+}
+
+.recipe-kind {
+  font-size: 10px;
+  opacity: 0.65;
+  letter-spacing: 0.04em;
+}
+
+.recipe-row em {
+  font-style: normal;
+  font-weight: 900;
+  font-size: 12px;
+  color: #7fe6ff;
+}
+
 .craft-row input {
   border: 0;
   background: transparent;

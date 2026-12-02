@@ -3,6 +3,16 @@
 Tüm önemli değişiklikler burada. Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/),
 sürümleme: [SemVer](https://semver.org/lang/tr/).
 
+## [1.9.14] — 2026-12-02
+
+### Eklenenler
+- **Zanaat defteri (📖)**: üretim çubuğundaki kitap düğmesi hazır tarifleri
+  açar — Silah, Patlayıcı, Savunma, Yoldaş, Araç, Destek sekmeleri. Her tarif
+  adı, davranışı ve sunucunun hesapladığı **gerçek küp maliyetini** gösterir;
+  dokununca yazı kutusuna gelir, ÜRET'e basmak yeter.
+- 31 tarifin maliyeti `server/ai.js` çıktısından alındı; `test/recipes.test.mjs`
+  bu sayıları sunucu koduyla karşılaştırır, denge değişince test uyarır.
+
 ## [1.9.13] — 2026-12-02
 
 ### Eklenenler
