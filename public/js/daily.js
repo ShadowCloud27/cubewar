@@ -160,6 +160,17 @@ export function tierColor(tier = 0) {
   return hslToHex((t * 47 + 190) % 360, 92, 58);
 }
 
+// Prestij: 10. kademeden (70 gün) sonra açılan özel etiket.
+export function prestigeFor(streak = 0) {
+  const tier = tierFor(streak);
+  const prestige = tier >= 10;
+  return {
+    prestige,
+    label: prestige ? `Prestij ${tier - 9}` : null,
+    color: prestige ? tierColor(tier) : null
+  };
+}
+
 // Menü kartı için özet: kademe, sonraki kademeye kalan gün ve doluluk.
 export function streakInfo(streak = 0) {
   const s = Math.max(0, Number(streak) || 0);

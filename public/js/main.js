@@ -14,7 +14,8 @@ import {
   rewardTiers,
   recentTierColors,
   tierFor,
-  tierName
+  tierName,
+  prestigeFor
 } from './daily.js';
 import { RECIPE_GROUPS } from './recipes.js';
 import { ADS_ENABLED, initAds, maybeShowInterstitial, showRewarded, isNativeApp } from './ads.js';
@@ -428,9 +429,11 @@ function renderStreakCard() {
   if (days) days.textContent = `${info.streak} gün seri`;
   const tierEl = $('#streakTier');
   if (tierEl) {
+    const prestige = prestigeFor(d.streak);
+    const prestigeTag = prestige.prestige ? ` · ${prestige.label}` : '';
     tierEl.textContent = info.streak === 0
       ? 'Bugün 3 görevi bitir, seriyi başlat'
-      : `${info.name} · ${info.toNext} gün sonra ${info.nextName}`;
+      : `${info.name}${prestigeTag} · ${info.toNext} gün sonra ${info.nextName}`;
   }
   const badge = $('#streakBadge');
   if (badge) {
