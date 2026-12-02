@@ -66,6 +66,7 @@ export class World {
     this.portalMeshes = new Map();
     this.mapTheme = null;
     this.lookScale = 1;
+    this.invertY = false;
     this.fx = [];
     this.shake = 0;
     this.cameraKick = 0;
@@ -1903,7 +1904,8 @@ function assignCubeType(rnd) {
     // Nisan alirken hassasiyet dusuyor (sag tik scope)
     const sens = 0.0055 * (1 - 0.5 * this.aim) * (this.lookScale || 1);
     this.camYaw -= dx * sens;
-    this.camPitch = clamp(this.camPitch + dy * sens * 0.727, -0.22, 0.92);
+    const inv = this.invertY ? -1 : 1;
+    this.camPitch = clamp(this.camPitch + dy * sens * 0.727 * inv, -0.22, 0.92);
   }
 
   setAiming(on) {

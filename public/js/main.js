@@ -50,6 +50,9 @@ const PET_LABELS = {
 const DEFAULT_SETTINGS = {
   quality: 'medium',
   mineProfile: 'medium',
+  sensitivity: 1.0,
+  invertY: false,
+  vibration: true,
   colorblind: false,
   motion: false,
   haptics: true,
@@ -347,7 +350,7 @@ function toast(text, kind = 'info') {
 }
 
 function haptic(ms = 12) {
-  if (!app.settings.haptics) return;
+  if (!app.settings.haptics || !app.settings.vibration) return;
   try { navigator.vibrate?.(ms); } catch {}
 }
 
@@ -609,7 +612,10 @@ function applySettings({ persist = true } = {}) {
   setToggle('#aimToggle', s.aimAssist);
   const prof = $('#aimProfileSel');
   if (prof) prof.value = AIM_PROFILES[s.aimProfile] ? s.aimProfile : 'starter';
-  if (world) world.lookScale = profileFor(s.aimProfile).sens;
+  if (world) {
+    world.lookScale = profileFor(s.aimProfile).sens * (Number(s.sensitivity) || 1);
+    world.invertY = !!s.invertY;
+  }
   setToggle('#minimapToggle', s.minimap);
   setToggle('#notifyToggle', s.notify);
   setToggle('#playtimeToggle', s.playtime);
