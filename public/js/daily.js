@@ -1,12 +1,12 @@
-// Günlük görevler ve gün serisi (v1.9.12).
-// Saf fonksiyonlar: depolama/UI yok. Sadece verilen `day` anahtarına göre
-// hesaplar; böylece test edilebilir. Kalıcılık çağıran taraftadır (localStorage).
+// Günlük görevler, gün serisi ve sonsuz ödül kademeleri (v1.9.13).
+// Saf fonksiyonlar: depolama/UI yok; `day` anahtarı dışarıdan verilir.
 //
-// Kural: her gün havuzdan 3 görev seçilir (güne göre deterministik). Hepsi
-// bitince o gün "tamamlanmış" sayılır; dün de tamamlandıysa seri artar, arada
-// gün atlandıysa seri 1'e döner. Seri eşikleri yeni renkleri açar.
+// Seri kuralları (TikTok serisi gibi): her gün üç görev biterse seri 1 artar.
+// Seri sınırsızdır; her 7 günde bir yeni kademe (rütbe + renk) açılır ve bu
+// sonsuza kadar devam eder. Kademe rengi seriden türetilir, sabit liste yok.
 
 export const DAILY_COUNT = 3;
+export const TIER_DAYS = 7;
 
 export const QUESTS = [
   { id: 'mine40', kind: 'mine', target: 40, label: '40 küp kaz' },
@@ -16,11 +16,17 @@ export const QUESTS = [
   { id: 'crafts2', kind: 'craft', target: 2, label: '2 silah üret' }
 ];
 
-// Seri eşikleri: kilitli renkler. Renkler COLOR_CHOICES'da yok, ayrı gelir.
+// İlk günlerin sabit ödülleri (kademelerden ayrı, 1/2/3. gün).
 export const UNLOCKS = [
   { streak: 1, color: '#00fff0', name: 'Neon Turkuaz' },
-  { streak: 3, color: '#ff00e6', name: 'Neon Magenta' },
-  { streak: 7, color: '#faff00', name: 'Asit Sarısı' }
+  { streak: 2, color: '#ff00e6', name: 'Neon Magenta' },
+  { streak: 3, color: '#faff00', name: 'Asit Sarısı' }
+];
+
+// Kademe adları; liste bitince "Efsane Lv.N" olarak sonsuza devam eder.
+const TIER_NAMES = [
+  'Kıvılcım', 'Alev', 'Kor', 'Meşale', 'Şimşek',
+  'Fırtına', 'Kasırga', 'Volkan', 'Güneş', 'Süpernova'
 ];
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -114,6 +120,7 @@ export function allDone(state) {
 }
 
 // Günü tamamlar: seri dünkü tamamlamanın üstüne biner.
+// Aynı gün ikinci kez çağrılırsa seri artmaz.
 export function completeDaily(state) {
   if (!allDone(state) || state.lastDone === state.day) return { state, completed: false };
   const streak = state.lastDone === prevDayKey(state.day) ? (state.streak || 0) + 1 : 1;
@@ -123,10 +130,87 @@ export function completeDaily(state) {
   };
 }
 
-export function unlockedFor(streak = 0) {
-  return UNLOCKS.filter((u) => streak >= u.streak).map((u) => u.color);
+// ---------------------------------------------------------------- kademeler
+function hslToHex(h, s, l) {
+  const sn = s / 100;
+  const ln = l / 100;
+  const k = (n) => (n + h / 30) % 12;
+  const a = sn * Math.min(ln, 1 - ln);
+  const f = (n) => ln - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  const hex = (x) => Math.round(255 * x).toString(16).padStart(2, '0');
+  return `#${hex(f(0))}${hex(f(8))}${hex(f(4))}`;
 }
 
-export function questsLeft(state) {
-  return DAILY_COUNT - doneCount(state);
+// Kademe numarası: 7 gün = 1. kademe. Sınırsız.
+export function tierFor(streak = 0) {
+  return Math.floor(Math.max(0, Number(streak) || 0) / TIER_DAYS);
+}
+
+export function tierName(tier = 0) {
+  const t = Math.max(0, Number(tier) || 0);
+  if (t <= 0) return 'Yeni';
+  if (t <= TIER_NAMES.length) return TIER_NAMES[t - 1];
+  return `Efsane Lv.${t - TIER_NAMES.length}`;
+}
+
+// Her kademenin kendine ait rengi: 47° adımlarla dönen ton, 360 kademe
+// boyunca tekrar etmez; sonrasında da döngü sürer (sonsuz seri).
+export function tierColor(tier = 0) {
+  const t = Math.max(1, Number(tier) || 1);
+  return hslToHex((t * 47 + 190) % 360, 92, 58);
+}
+
+// Menü kartı için özet: kademe, sonraki kademeye kalan gün ve doluluk.
+export function streakInfo(streak = 0) {
+  const s = Math.max(0, Number(streak) || 0);
+  const tier = tierFor(s);
+  const daysInto = s - tier * TIER_DAYS;
+  const remain = s === 0 ? TIER_DAYS : TIER_DAYS - daysInto;
+  return {
+    streak: s,
+    tier,
+    name: tierName(tier),
+    color: tier === 0 ? null : tierColor(tier),
+    daysInto,
+    toNext: remain,
+    nextTier: tier + 1,
+    nextName: tierName(tier + 1),
+    nextColor: tierColor(tier + 1),
+    progress: s === 0 ? 0 : daysInto / TIER_DAYS
+  };
+}
+
+// Açılan tüm renkler: 1/2/3. gün sabitleri + kazanılan kademe renkleri.
+export function unlockedFor(streak = 0) {
+  const s = Math.max(0, Number(streak) || 0);
+  const out = UNLOCKS.filter((u) => s >= u.streak).map((u) => u.color);
+  const tier = tierFor(s);
+  for (let t = 1; t <= tier; t++) out.push(tierColor(t));
+  return out;
+}
+
+// En yeni `n` kademe rengi (menüde kalabalık yapmamak için).
+export function recentTierColors(streak = 0, n = 3) {
+  const tier = tierFor(streak);
+  const out = [];
+  for (let t = tier; t >= 1 && out.length < n; t--) out.unshift(tierColor(t));
+  return out;
+}
+
+// Ödül paneli: kazanılanlar + önümüzdeki kademeler.
+export function rewardTiers(streak = 0, ahead = 6) {
+  const s = Math.max(0, Number(streak) || 0);
+  const tier = tierFor(s);
+  const last = Math.max(tier + ahead, 6);
+  const list = [];
+  for (let t = 1; t <= last; t++) {
+    list.push({
+      tier: t,
+      name: tierName(t),
+      color: tierColor(t),
+      days: t * TIER_DAYS,
+      unlocked: tier >= t
+    });
+  }
+  return list;
 }

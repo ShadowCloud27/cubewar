@@ -290,6 +290,152 @@ input::placeholder {
   filter: grayscale(1);
 }
 
+.streak-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas:
+    'flame main badge'
+    'flame main rewards';
+  align-items: center;
+  gap: 4px 10px;
+  width: 100%;
+  padding: 12px 14px;
+  margin: 14px 0 10px;
+  border: 1px solid rgba(255, 122, 61, 0.35);
+  border-radius: 14px;
+  background:
+    radial-gradient(120% 160% at 0% 0%, rgba(255, 138, 61, 0.28), transparent 60%),
+    linear-gradient(160deg, rgba(255, 77, 141, 0.16), rgba(11, 15, 28, 0.55));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05), 0 10px 26px rgba(0, 0, 0, 0.35);
+  color: #f5f7ff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.streak-card:active {
+  transform: scale(0.995);
+}
+
+.streak-flame {
+  grid-area: flame;
+  font-size: 30px;
+  filter: drop-shadow(0 0 10px rgba(255, 138, 61, 0.65));
+}
+
+.streak-main {
+  grid-area: main;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.streak-main b {
+  font-size: 15px;
+  letter-spacing: 0.06em;
+}
+
+.streak-main small {
+  font-size: 11px;
+  opacity: 0.78;
+  line-height: 1.35;
+}
+
+.streak-sub {
+  opacity: 0.55 !important;
+}
+
+.streak-bar {
+  display: block;
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.streak-bar > i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #ff8a3d, #ff4d8d);
+  transition: width 0.35s ease;
+}
+
+.streak-badge {
+  grid-area: badge;
+  min-width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  font-weight: 900;
+  font-size: 15px;
+  color: #06121f;
+  background: var(--tier, #35d0ff);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--tier, #35d0ff) 55%, transparent);
+}
+
+.streak-rewards {
+  grid-area: rewards;
+  align-self: start;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #f5f7ff;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+}
+
+.streak-rewards:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.reward-list {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+  max-height: 46vh;
+  overflow-y: auto;
+  text-align: left;
+}
+
+.reward-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 12px;
+  opacity: 0.65;
+}
+
+.reward-row.open {
+  opacity: 1;
+  background: rgba(110, 231, 168, 0.12);
+}
+
+.reward-name {
+  font-weight: 800;
+}
+
+.reward-row em {
+  font-style: normal;
+  opacity: 0.7;
+}
+
+.reward-row b {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+
 .daily-list {
   display: flex;
   flex-direction: column;

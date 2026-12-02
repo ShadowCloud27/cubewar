@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DAILY_COUNT,
+  TIER_DAYS,
   UNLOCKS,
   dayKey,
   prevDayKey,
@@ -12,7 +13,13 @@ import {
   allDone,
   completeDaily,
   unlockedFor,
-  doneCount
+  doneCount,
+  tierFor,
+  tierName,
+  tierColor,
+  streakInfo,
+  recentTierColors,
+  rewardTiers
 } from '../public/js/daily.js';
 
 test('dayKey yerel tarihi YYYY-MM-DD yazar', () => {
@@ -87,11 +94,11 @@ test('günü iki kez tamamlamak seriyi iki kez artırmaz', () => {
   assert.equal(second.state.streak, 1);
 });
 
-test('seri eşikleri renkleri sırayla açar', () => {
+test('ilk gün ödülleri seriyle sırayla açılır', () => {
   assert.deepEqual(unlockedFor(0), []);
   assert.deepEqual(unlockedFor(1), [UNLOCKS[0].color]);
-  assert.deepEqual(unlockedFor(3), UNLOCKS.slice(0, 2).map((u) => u.color));
-  assert.equal(unlockedFor(30).length, UNLOCKS.length);
+  assert.deepEqual(unlockedFor(2), UNLOCKS.slice(0, 2).map((u) => u.color));
+  assert.ok(unlockedFor(6).includes(UNLOCKS[2].color));
 });
 
 test('tamamlanma sayısı ve allDone tutarlı', () => {
@@ -101,4 +108,83 @@ test('tamamlanma sayısı ve allDone tutarlı', () => {
   const full = { ...d, quests: d.quests.map((q) => ({ ...q, progress: q.target, done: true })) };
   assert.equal(doneCount(full), DAILY_COUNT);
   assert.equal(allDone(full), true);
+});
+
+test('kademe her 7 günde bir artar ve sınırsızdır', () => {
+  assert.equal(TIER_DAYS, 7);
+  assert.equal(tierFor(0), 0);
+  assert.equal(tierFor(6), 0);
+  assert.equal(tierFor(7), 1);
+  assert.equal(tierFor(13), 1);
+  assert.equal(tierFor(14), 2);
+  assert.equal(tierFor(70), 10);
+  assert.equal(tierFor(700), 100);
+  assert.equal(tierFor(TIER_DAYS * 1000), 1000);
+});
+
+test('kademe adları liste bitince sonsuza devam eder', () => {
+  assert.equal(tierName(0), 'Yeni');
+  assert.equal(tierName(1), 'Kıvılcım');
+  assert.equal(tierName(10), 'Süpernova');
+  assert.match(tierName(11), /Efsane/);
+  assert.match(tierName(250), /Efsane/);
+  assert.notEqual(tierName(11), tierName(12));
+});
+
+test('kademe rengi geçerli hex ve kademeler arası farklı', () => {
+  const seen = new Set();
+  for (let t = 1; t <= 60; t++) {
+    const c = tierColor(t);
+    assert.match(c, /^#[0-9a-f]{6}$/i);
+    seen.add(c.toLowerCase());
+  }
+  assert.equal(seen.size, 60);
+  assert.equal(tierColor(3), tierColor(3));
+});
+
+test('streakInfo sonraki kademeye kalanı ve doluluğu verir', () => {
+  const zero = streakInfo(0);
+  assert.equal(zero.tier, 0);
+  assert.equal(zero.toNext, TIER_DAYS);
+  assert.equal(zero.progress, 0);
+  assert.equal(zero.nextName, 'Kıvılcım');
+
+  const first = streakInfo(7);
+  assert.equal(first.tier, 1);
+  assert.equal(first.toNext, 7);
+  assert.equal(first.progress, 0);
+  assert.equal(first.name, 'Kıvılcım');
+
+  const mid = streakInfo(10);
+  assert.equal(mid.tier, 1);
+  assert.equal(mid.daysInto, 3);
+  assert.equal(mid.toNext, 4);
+  assert.ok(mid.progress > 0.4 && mid.progress < 0.5);
+});
+
+test('açılan renkler kademeyle birlikte büyür', () => {
+  assert.ok(unlockedFor(7).includes(tierColor(1)));
+  assert.equal(unlockedFor(6).includes(tierColor(1)), false);
+  assert.equal(unlockedFor(14).includes(tierColor(2)), true);
+  assert.ok(unlockedFor(700).length >= 100);
+});
+
+test('son kademe renkleri en fazla istenen sayıda döner', () => {
+  assert.deepEqual(recentTierColors(0), []);
+  assert.deepEqual(recentTierColors(7), [tierColor(1)]);
+  assert.deepEqual(recentTierColors(21), [tierColor(1), tierColor(2), tierColor(3)]);
+  assert.deepEqual(recentTierColors(700, 2), [tierColor(99), tierColor(100)]);
+});
+
+test('ödül listesi kazanılanları ve önümüzdekileri işaretler', () => {
+  const list = rewardTiers(14, 3);
+  // En az ilk 6 kademe her zaman listelenir (yeni oyuncuda da ödüller görünsün).
+  assert.equal(list.length, 6);
+  assert.deepEqual(list.map((r) => r.unlocked), [true, true, false, false, false, false]);
+  assert.equal(list[0].days, 7);
+  assert.equal(list[5].tier, 6);
+
+  const far = rewardTiers(70, 2);
+  assert.equal(far.length, 12);
+  assert.equal(far.filter((r) => r.unlocked).length, 10);
 });

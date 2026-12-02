@@ -9,7 +9,12 @@ import {
   allDone as dailyAllDone,
   doneCount as dailyDoneCount,
   completeDaily,
-  unlockedFor
+  unlockedFor,
+  streakInfo,
+  rewardTiers,
+  recentTierColors,
+  tierFor,
+  tierName
 } from './daily.js';
 import { initAds, maybeShowInterstitial, showRewarded, isNativeApp } from './ads.js';
 
@@ -351,7 +356,17 @@ function buildSwatches() {
     const title = unlocked ? u.name : `${u.streak} günlük seri ile açılır`;
     return `<button type="button" class="${cls}" data-color="${unlocked ? u.color : ''}"${unlocked ? '' : ` data-locked="${u.streak}"`} style="--sw:${u.color}" title="${title}" aria-label="${u.name}"></button>`;
   }).join('');
-  host.innerHTML = base + premium;
+  // Kademe renkleri: her 7 günde bir yeni renk, liste sınırsız büyümesin diye
+  // yalnız son üç kademe gösterilir; seçili renk her zaman listede kalır.
+  const tierColors = recentTierColors(app.daily?.streak || 0);
+  const active = app.color;
+  if (active && !COLOR_CHOICES.includes(active) && !UNLOCKS.some((u) => u.color === active) && !tierColors.includes(active)) {
+    tierColors.push(active);
+  }
+  const tiers = tierColors.map(
+    (c) => `<button type="button" class="swatch tier${c === active ? ' active' : ''}" data-color="${c}" style="--sw:${c}" title="Seri ödülü" aria-label="Seri rengi ${c}"></button>`
+  ).join('');
+  host.innerHTML = base + premium + tiers;
 }
 
 function persistColorSelection() {
@@ -389,7 +404,65 @@ function initDaily() {
   }
   saveDaily();
   renderDailyButton();
+  renderStreakCard();
   $('#dailyBtn')?.addEventListener('click', openDailyPanel);
+  $('#rewardsBtn')?.addEventListener('click', openRewardsPanel);
+  $('#streakCard')?.addEventListener('click', (e) => {
+    if (e.target.closest('#rewardsBtn')) return;
+    openDailyPanel();
+  });
+}
+
+// Ana menüdeki seri kartı: gün, kademe ve sonraki ödüle kalan.
+function renderStreakCard() {
+  const card = $('#streakCard');
+  if (!card || !app.daily) return;
+  const d = app.daily;
+  const info = streakInfo(d.streak);
+  const done = dailyDoneCount(d);
+  const days = $('#streakDays');
+  if (days) days.textContent = `${info.streak} gün seri`;
+  const tierEl = $('#streakTier');
+  if (tierEl) {
+    tierEl.textContent = info.streak === 0
+      ? 'Bugün 3 görevi bitir, seriyi başlat'
+      : `${info.name} · ${info.toNext} gün sonra ${info.nextName}`;
+  }
+  const badge = $('#streakBadge');
+  if (badge) {
+    badge.textContent = String(info.tier);
+    badge.style.setProperty('--tier', info.color || '#35d0ff');
+  }
+  const fill = $('#streakBarFill');
+  if (fill) {
+    const ratio = info.streak === 0 ? done / Math.max(1, d.quests.length) : info.progress + done / Math.max(1, d.quests.length) / 7;
+    fill.style.width = `${Math.round(Math.min(1, ratio) * 100)}%`;
+  }
+  const sub = $('#streakSub');
+  if (sub) sub.textContent = `${done}/${d.quests.length} görev · en iyi ${d.best} gün`;
+}
+
+// Ödül paneli: kazanılan kademeler + önümüzdeki kademeler.
+function openRewardsPanel() {
+  const d = app.daily;
+  if (!d) return;
+  const info = streakInfo(d.streak);
+  const rows = rewardTiers(d.streak, 7)
+    .map(
+      (r) => `<div class="reward-row${r.unlocked ? ' open' : ''}">
+        <span class="daily-color${r.unlocked ? ' open' : ''}" style="--sw:${r.color}"></span>
+        <span class="reward-name">${escapeHtml(r.name)}</span>
+        <em>${r.days} gün</em>
+        <b>${r.unlocked ? 'AÇIK' : '🔒'}</b>
+      </div>`
+    )
+    .join('');
+  showOverlay(`<h2>🎁 SERİ ÖDÜLLERİ</h2>
+    <p class="ov-sub">Şu an <b>${info.streak} gün</b> · ${escapeHtml(info.name)}</p>
+    <p class="ov-sub small">Her 7 günde yeni bir kademe: rütbe + renk. Seri sınırsız — 100. gün de, 500. gün de ödül verir.</p>
+    <div class="reward-list">${rows}</div>
+    <button class="btn primary" id="rewardClose" type="button">KAPAT</button>`);
+  $('#rewardClose')?.addEventListener('click', hideOverlay);
 }
 
 function renderDailyButton() {
@@ -434,13 +507,18 @@ function dailyTick(kind, amount = 1) {
     const fin = completeDaily(app.daily);
     app.daily = fin.state;
     if (fin.completed) {
-      toast(`Günlük görevler tamam! 🔥 ${app.daily.streak} günlük seri`, 'good');
+      const info = streakInfo(app.daily.streak);
+      toast(`Günlük tamam! 🔥 ${app.daily.streak} gün · ${info.name}`, 'good');
+      if (tierFor(app.daily.streak) > tierFor(app.daily.streak - 1)) {
+        toast(`Yeni kademe: ${tierName(tierFor(app.daily.streak))} · yeni renk açıldı 🎨`, 'good');
+      }
       sfx.craft();
       buildSwatches();
     }
   }
   saveDaily();
   renderDailyButton();
+  renderStreakCard();
   if ($('#dailyClose')) openDailyPanel();
 }
 

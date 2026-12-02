@@ -3,6 +3,21 @@
 Tüm önemli değişiklikler burada. Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/),
 sürümleme: [SemVer](https://semver.org/lang/tr/).
 
+## [1.9.13] — 2026-12-02
+
+### Eklenenler
+- **Sonsuz seri ve ödül kademeleri**: ana menüye seri kartı geldi (gün sayısı,
+  rütbe, sonraki kademeye kalan gün, doluluk çubuğu, rozet). Her 7 günde yeni
+  kademe: Kıvılcım → Alev → Kor → Meşale → Şimşek → Fırtına → Kasırga → Volkan →
+  Güneş → Süpernova, sonrası “Efsane Lv.N” olarak **sınırsız** devam eder.
+- **Kademe renkleri**: her kademe kendi rengini açar (ton 47° adımla döner,
+  360 kademede tekrar etmez). Menüde son üç kademe rengi + seçili renk görünür.
+- **Ödül paneli** (“🎁 Ödüller”): kazanılan ve sıradaki kademeleri, gün
+  eşiklerini ve durumlarını listeler; seri bitmediği sürece liste ilerledikçe uzar.
+
+### Değişenler
+- 1/2/3. gün sabit renkleri kademelerden ayrıldı; ilk kademe 7. günde başlar.
+
 ## [1.9.12] — 2026-12-02
 
 ### Eklenenler
