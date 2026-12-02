@@ -968,6 +968,7 @@ function renderCraftResult(res) {
         <span>${escapeHtml(spec.category || '')}</span>
         <span>${escapeHtml(spec.behavior || '')}</span>
         <span>${spec.cost ?? res.cost ?? '?'} küp</span>
+        ${Array.isArray(spec.palette) ? `<span class="palette">${spec.palette.map((c) => `<i style="background:${escapeHtml(c)}"></i>`).join('')}</span>` : ''}
         ${spec.procedural ? '<span>✨ CubeMind özgün model</span>' : ''}
       </div>
       <div class="build-bar"><i style="width:${pct}%"></i></div>
