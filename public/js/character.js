@@ -344,6 +344,7 @@ export function createCharacter({
   group.add(hpGroup);
 
   let heldItem = null;
+  let heldBehavior = null;
   let pendingBuildMesh = null;
   const soundManager = new SoundManager();
 
@@ -368,6 +369,7 @@ export function createCharacter({
       disposeObject(heldItem);
       heldItem = null;
     }
+    heldBehavior = spec ? spec.behavior || null : null;
     if (!spec) return;
     heldItem = buildWeapon(spec);
     hand.add(heldItem);
@@ -554,7 +556,9 @@ export function createCharacter({
     breath: 0,
     aimBlend: 0,
     death: 0,
-    stepTimer: 0
+    stepTimer: 0,
+    swing: 0,
+    lastFiring: false
   };
 
   function update(dt, opts) {
@@ -611,13 +615,19 @@ export function createCharacter({
     const squash = state.squash.update(dt);
 
     // --- nişan alma karışımı: silah hazır / tam nişan / koşu ---
-    // El boşken kol aşağıda; silah eldeyken kol hiç "boş" durmaz, dirsek bükülü
-    // hazır tutuşta kalır, nişanda tam kalkık olur.
+    // El boşken kol aşağıda; silah eldeyken omuz ~90° kalkar ve namlu karşıya bakar.
     const hasGun = !!heldItem;
-    const aimWant = digging ? 0.75 : firing || aiming > 0.3 ? 1 : hasGun ? 0.46 : moving && speed > 3 ? 0.08 : 0.16;
+    const isMelee = heldBehavior === 'melee';
+    const aimWant = digging ? 0.75 : firing || aiming > 0.3 ? 1 : isMelee ? 0.22 : hasGun ? 0.5 : moving && speed > 3 ? 0.08 : 0.16;
     state.aimBlend += (aimWant - state.aimBlend) * (1 - Math.exp(-dt * 8));
     const aim = state.aimBlend;
     const pitch = clamp(aimPitch, -0.9, 0.9);
+
+    // Kılıç savurma zamanlayıcısı: vuruşta 0 → 1 ilerler (0.3 sn), bitince hazır poza döner.
+    if (firing && !state.lastFiring && isMelee) state.swing = 1;
+    state.lastFiring = firing;
+    if (state.swing > 0) state.swing = Math.max(0, state.swing - dt / 0.3);
+    const swingP = 1 - state.swing;
 
     // --- bacaklar: adım döngüsü + diz kırılması ---
     for (const leg of legs) {
@@ -666,18 +676,36 @@ export function createCharacter({
         shoulder = 0.7;
         elbow = 0.35;
       } else if (arm.side > 0) {
-        // sağ kol: silah eldeyken dirsek bükülü hazır tutuş, nişanda tam kalkık
-        const raise = Math.max(aim, firing ? 0.75 : 0);
-        const aimed = -Math.PI / 2 + pitch;
-        const relaxed = hasGun ? -0.62 : -0.12;
-        const idleSwing = hasGun ? 0.35 : 1;
-        shoulder = lerp(relaxed, aimed, raise) + recoil * 0.3 + Math.sin(ph) * 0.3 * run * (1 - raise) * idleSwing;
-        elbow = lerp(hasGun ? 0.92 : 0.38, 0.08, raise) + Math.max(0, Math.sin(ph)) * 0.16 * (1 - raise) * idleSwing;
+        // Sağ kol. Silah: omuz ~90° kalkar, dirsek hafif bükülür; namlu yönü
+        // aşağıda heldItem tarafından telafi edilir, böylece her zaman karşıya bakar.
+        // Kılıç: hazır pozda uç yukarıda, vuruşta yukarıdan aşağı savrulur.
+        const raise = Math.max(aim, firing ? 0.8 : 0);
+        const idleSwing = hasGun ? (isMelee ? 0.12 : 0.25) : 1;
+        if (isMelee) {
+          const ease = swingP < 0.34
+            ? Math.pow(swingP / 0.34, 0.55)
+            : 1 - Math.pow((swingP - 0.34) / 0.66, 1.5);
+          shoulder = lerp(-0.55, 1.95, ease) + Math.sin(ph) * 0.18 * run * (1 - ease) * idleSwing;
+          elbow = lerp(0.75, 0.12, ease);
+        } else if (hasGun) {
+          // 90° kalkık omuz: tabanca/tüfek göğüs hizasında ileri uzanır.
+          const aimed = -1.3 + pitch * 0.9;
+          shoulder = lerp(-0.92, aimed, raise) + recoil * 0.22 + Math.sin(ph) * 0.1 * run * idleSwing;
+          elbow = lerp(0.42, 0.18, raise) + recoil * 0.08;
+        } else {
+          shoulder = -0.12 + Math.sin(ph) * 0.3 * run * (1 - raise) + recoil * 0.3;
+          elbow = 0.38 + Math.max(0, Math.sin(ph)) * 0.16 * (1 - raise);
+        }
       } else if (hasGun || aim > 0.4) {
-        // sol kol: silahı destekler; silah eldeyken de gövdeye yakın durur
-        const support = hasGun ? Math.max(aim, 0.55) : aim;
-        shoulder = lerp(-0.5, -1.05, support) + pitch * 0.5 * support;
-        elbow = lerp(0.95, 0.85, support);
+        // sol kol: silahta namlunun altını destekler, kılıçta gövdeye yakın durur
+        if (isMelee) {
+          shoulder = -0.5 + Math.sin(ph) * 0.35 * run;
+          elbow = 0.6;
+        } else {
+          const support = Math.max(aim, 0.7);
+          shoulder = lerp(-0.85, -1.2, support) + pitch * 0.5 * support;
+          elbow = lerp(1.05, 0.95, support);
+        }
       } else {
         shoulder = Math.sin(ph) * 0.55 * run - 0.06;
         elbow = 0.22 + Math.abs(Math.sin(ph)) * 0.22 * run;
@@ -698,6 +726,17 @@ export function createCharacter({
       // Y ekseninde doğal kol salınımı: koşarken kollar gövdeyle çapraz açılır.
       const armSwing = Math.sin(ph) * run * (1 - aim) * (air ? 0.4 : 1) * (hasGun ? 0.35 : 1);
       arm.pivot.rotation.y = armSwing * (arm.side > 0 ? 0.16 : 0.34);
+    }
+
+    // Namlu yönü: kolun toplam dönüşünü silahta telafi et. Böylece silah hangi
+    // pozda olursa olsun ucu karşıya bakar; tepme hafifçe yukarı kırar.
+    if (heldItem) {
+      if (heldBehavior === 'melee' || heldBehavior === 'defense') {
+        heldItem.rotation.x = 0;
+      } else {
+        const ra = arms[1];
+        heldItem.rotation.x = pitch * 0.9 + recoil * 0.45 - (ra.pivot.rotation.x + ra.elbow.rotation.x);
+      }
     }
 
     // --- gövde: eğilme, squash, nefes, ölüm devrilmesi ---
@@ -729,7 +768,7 @@ export function createCharacter({
     body.rotation.z = sway + sideLean + state.death * 1.35;
     body.rotation.x = lean - recoil * 0.14 + state.death * 0.2;
     // koşarken gövde kalça salınımına ters bükülür; dururken ağırlık kayar
-    body.rotation.y = Math.sin(state.phase) * 0.075 * run;
+    body.rotation.y = Math.sin(state.phase) * 0.075 * run + (isMelee ? Math.sin(Math.min(1, swingP) * Math.PI) * 0.3 : 0);
     body.position.x = Math.sin(state.breath * 0.7) * (moving ? 0.005 : 0.018);
 
     // --- kafa: nişan yüksekliğini takip eder, gövde dönerken hedefe bakar ---

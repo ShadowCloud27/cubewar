@@ -1013,11 +1013,6 @@ function bindKeys() {
       beginMining();
       return;
     }
-    if (e.code === 'KeyR' && !e.repeat) {
-      e.preventDefault();
-      placeNearby();
-      return;
-    }
     if (e.code === 'KeyM' && !e.repeat) {
       app.settings.minimap = !app.settings.minimap;
       applySettings();
@@ -1445,16 +1440,6 @@ function drawMinimap() {
   g.restore();
   const label = box.querySelector('b');
   if (label) label.textContent = (app.mapInfo?.name || 'ARENA').toUpperCase();
-}
-
-function placeNearby() {
-  if (!world) return;
-  const cell = world.nearestPlaceable?.(world.local.pos, 7);
-  if (!cell) {
-    toast('Yakında kazılmış karo yok — önce zemini kaz.', 'warn');
-    return;
-  }
-  net.send('place', { pos: [cell.x, 0, cell.z] });
 }
 
 // Bildirim: sessiz saatlerde ve ebeveyn modunda gönderilmez.
@@ -2198,7 +2183,6 @@ function bindHud() {
       if (act === 'pickup') beginMining();
       if (act === 'dash') app.dashPressed = true;
       if (act === 'crouch') app.crouchHeld = true;
-      if (act === 'placeCube') placeNearby();
       haptic();
     };
     const up = (e) => {
