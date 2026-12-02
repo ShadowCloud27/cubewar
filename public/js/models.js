@@ -424,7 +424,12 @@ export function buildVoxelModel(nameOrParts, { glow = 0x35d0ff, scale = 1, cente
     for (let ix = 0; ix < nw; ix++) {
       for (let iy = 0; iy < nh; iy++) {
         for (let iz = 0; iz < nd; iz++) {
-          const mesh = new THREE.Mesh(new THREE.BoxGeometry(VOXEL * 0.98, VOXEL * 0.98, VOXEL * 0.98), mat);
+          // Ambient occlusion: alt katmanlar ve iç kısımlar hafifçe koyulaşır.
+          const shade = 0.72 + 0.28 * (iy / Math.max(1, nh - 1));
+          const m = mat.clone();
+          m.color = mat.color.clone().multiplyScalar(shade);
+          if (m.emissive) m.emissive = mat.emissive.clone().multiplyScalar(shade);
+          const mesh = new THREE.Mesh(new THREE.BoxGeometry(VOXEL * 0.98, VOXEL * 0.98, VOXEL * 0.98), m);
           mesh.position.set(ox + (ix + 0.5) * VOXEL, oy + (iy + 0.5) * VOXEL, oz + (iz + 0.5) * VOXEL);
           mesh.castShadow = true;
           mesh.receiveShadow = true;
