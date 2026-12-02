@@ -1,5 +1,12 @@
 // Arena tanımları: sunucu bu veriyi istemciye gönderir, istemci de sahnede kurar.
 
+export const GROUND = {
+  tile: 5,          // karo kenarı (dünya birimi)
+  layers: 3,        // üst / orta / alt katman
+  thickness: 0.35,  // her katmanın kalınlığı
+  yields: [20, 14, 9] // katman başına düşen küp (üstten alta): her kazış 15-20 küp
+};
+
 function mulberry32(a) {
   return function () {
     a |= 0;
@@ -718,8 +725,74 @@ function addStructures(map) {
 
 const round2 = (v) => Math.round(v * 100) / 100;
 
+// ---------------------------------------------------------------- doğma noktaları
+// Doğma noktaları deterministik ve engelsiz olmalı. Eski sürüm her çağrıda
+// rastgele açı seçtiği için iki oyuncu üst üste veya bir kutunun içinde
+// başlayabiliyordu. Burada 8 yönlü bir halka taranır; en yakın uygun nokta
+// seçilir; testler noktalar arasında en az 10 m doğrular.
+const SPAWN_COUNT = 8;
+
+function spawnBlocked(map, x, z, pad = 0.75) {
+  if (Math.hypot(x, z) > map.radius - 2.2) return true;
+  for (const o of map.obstacles || []) {
+    if ((o.y || 0) > 0.5) continue;
+    if (Math.abs(x - o.x) < o.w / 2 + pad && Math.abs(z - o.z) < o.d / 2 + pad) return true;
+  }
+  return false;
+}
+
+function buildSpawns(map) {
+  const out = [];
+  const base = ((map.seed || 0) % 360) * (Math.PI / 180);
+  const angleOffsets = [0, 0.055, -0.055, 0.11, -0.11, 0.17, -0.17, 0.24, -0.24, 0.33, -0.33];
+  const radiusFactors = [0.74, 0.7, 0.78, 0.66, 0.82, 0.62];
+  for (let i = 0; i < SPAWN_COUNT; i++) {
+    const wanted = base + (i / SPAWN_COUNT) * Math.PI * 2;
+    let best = null;
+    let bestScore = -Infinity;
+    for (const rf of radiusFactors) {
+      for (const off of angleOffsets) {
+        const a = wanted + off;
+        const r = map.radius * rf;
+        const x = round2(Math.cos(a) * r);
+        const z = round2(Math.sin(a) * r);
+        if (spawnBlocked(map, x, z)) continue;
+        // Doğma noktası geçerli bir zemin karosuna denk gelmeli; aksi halde oyuncu
+        // burada kazamaz, portal kuramaz.
+        if (!groundCell(map, Math.round(x / 5), Math.round(z / 5))) continue;
+        let gap = Infinity;
+        for (const p of out) gap = Math.min(gap, Math.hypot(x - p.x, z - p.z));
+        const score = Math.min(gap, 30) - Math.abs(off) * 8 - Math.abs(rf - 0.74) * 20;
+        if (score > bestScore) {
+          bestScore = score;
+          best = { x, z, y: 0 };
+        }
+      }
+    }
+    if (!best) {
+      // Aşırı kalabalık haritada dar bir pad ile son çare: merkezden uzak, boş bir nokta.
+      for (const rf of [0.78, 0.7, 0.82, 0.62]) {
+        for (const off of angleOffsets) {
+          const a = wanted + off;
+          const x = round2(Math.cos(a) * map.radius * rf);
+          const z = round2(Math.sin(a) * map.radius * rf);
+          if (spawnBlocked(map, x, z, 0.25)) continue;
+          if (!groundCell(map, Math.round(x / 5), Math.round(z / 5))) continue;
+          best = { x, z, y: 0 };
+          break;
+        }
+        if (best) break;
+      }
+    }
+    if (!best) best = { x: round2(Math.cos(wanted) * map.radius * 0.5), z: round2(Math.sin(wanted) * map.radius * 0.5), y: 0 };
+    out.push({ ...best, yaw: Math.atan2(-best.x, -best.z) });
+  }
+  return out;
+}
+
 for (const map of MAPS) {
   map.obstacles = [...map.obstacles, ...addStructures(map)];
+  map.spawns = buildSpawns(map);
 }
 
 function mapById(id) {
@@ -729,33 +802,38 @@ function mapById(id) {
   return MAPS[0]; // fallback to neon
 }
 
-function spawnPoint(map, index, count) {
-  const sides = [
-    { x: -1, z: 0 },     // left
-    { x: 1, z: 0 },      // right
-    { x: 0, z: -1 },     // bottom
-    { x: 0, z: 1 },      // top
-  ];
-  const side = sides[index % 4];
-  const edge = map.radius * 0.72;
-  const angle = (index * 0.785) + Math.random() * 0.5;
-  return {
-    x: (side.x * edge) * Math.cos(angle) - (side.z * edge) * Math.sin(angle),
-    z: (side.x * edge) * Math.sin(angle) + (side.z * edge) * Math.cos(angle),
-    y: 0
-  };
+function spawnPoint(map, index = 0, count = SPAWN_COUNT) {
+  const spawns = map.spawns || [];
+  if (!spawns.length) return { x: 0, y: 0, z: Math.min(8, map.radius * 0.5), yaw: 0 };
+  const n = Math.max(1, Math.min(count || SPAWN_COUNT, spawns.length));
+  return spawns[((index % n) + n) % n];
+}
+
+// Yeniden doğmada canlı rakiplerden en uzak, güvenli doğma noktasını seç.
+function respawnPoint(map, players = [], selfId = null) {
+  const spawns = map.spawns || [];
+  if (!spawns.length) return spawnPoint(map, 0, 1);
+  let best = spawns[0];
+  let bestScore = -Infinity;
+  for (const s of spawns) {
+    let gap = Infinity;
+    for (const p of players) {
+      if (p.id === selfId || p.alive === false) continue;
+      const pos = p.pos;
+      if (!pos) continue;
+      gap = Math.min(gap, Math.hypot(s.x - pos.x, s.z - pos.z));
+    }
+    if (gap > bestScore) {
+      bestScore = gap;
+      best = s;
+    }
+  }
+  return best;
 }
 
 // ---------------------------------------------------------------- zemin küp ızgarası
 // Haritanın zemini 3 katmanlı, aynı boyutta küp karolardan oluşur. Oyuncu bu
 // karoları kazarak küp çıkarır; patlamalar karoları söküp etrafa dağıttar.
-export const GROUND = {
-  tile: 5,          // karo kenarı (dünya birimi)
-  layers: 3,        // üst / orta / alt katman
-  thickness: 0.35,  // her katmanın kalınlığı
-  yields: [6, 3, 1] // katman başına düşen küp (üstten alta)
-};
-
 function groundCenter(i, j) {
   return { x: i * GROUND.tile, z: j * GROUND.tile };
 }
@@ -837,4 +915,4 @@ function genCubes(map) {
   return cubes;
 }
 
-export { mapById, spawnPoint, genCubes }
+export { mapById, spawnPoint, respawnPoint, genCubes, SPAWN_COUNT }

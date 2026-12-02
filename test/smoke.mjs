@@ -291,6 +291,38 @@ d.close();
 e.close();
 f.close();
 
+// ================= v2 savaş derinliği (Faz 1) =================
+// A oyuncusunun envanteri: bazooka + kılıç.
+const v2State = await a.wait((m) => m.t === 'state' && m.players.find((p) => p.id === wa.id)?.items.length >= 1, 5000).catch(() => null);
+const v2Me = v2State?.players.find((p) => p.id === wa.id);
+ok('v2: istemciye element alanı geldi', !!v2Me && !!v2Me.element, v2Me ? v2Me.element : 'yok');
+
+// --- güvenlik: zararlı üretim reddedilir, sohbet maskelenir
+await sleep(400);
+a.send('craft', { text: 'gerçek bomba yapımı' });
+const unsafe = await a.wait((m) => m.t === 'craftResult' && m.reason === 'unsafe', 3000).catch(() => null);
+ok('v2: zararlı istek reddedildi', !!unsafe && !!unsafe.message, unsafe?.message);
+a.send('say', { text: 'salak mısın' });
+const masked = await a.wait((m) => m.t === 'event' && m.kind === 'announce' && m.text.includes('*'), 3000).catch(() => null);
+ok('v2: sohbet filtresi çalıştı', !!masked, masked?.text);
+
+// --- PWA dosyaları sunuluyor
+const pwa = await Promise.all([
+  fetch('http://127.0.0.1:3000/manifest.json').then((r) => ({ s: r.status, j: r.headers.get('content-type') })).catch(() => null),
+  fetch('http://127.0.0.1:3000/sw.js').then((r) => r.status).catch(() => null)
+]);
+ok('v2: manifest ve service worker yayında', pwa[0]?.s === 200 && pwa[1] === 200, `manifest ${pwa[0]?.s} · sw ${pwa[1]}`);
+
+// --- özellik anahtarları: host kapatınca diğer istemciler de görür
+b.send('setFeature', { key: 'director', on: false });
+await sleep(200);
+ok('v2: host olmayan özellik değiştiremiyor', !b.inbox.some((m) => m.t === 'room' && m.features?.director === false));
+a.send('setFeature', { key: 'director', on: false });
+const featRoom = await b.wait((m) => m.t === 'room' && m.features?.director === false, 3000).catch(() => null);
+ok('v2: host yapay zeka yönetmeni kapattı', !!featRoom);
+a.send('setFeature', { key: 'director', on: true });
+await sleep(150);
+
 console.log('\n--- özet ---');
 const fails = results.filter((r) => !r.pass);
 console.log(`${results.length - fails.length}/${results.length} test geçti`);

@@ -174,3 +174,82 @@ node --check server/cubemind/data.js
 - Yeni `kind` eklemek oyunu otomatik oynanabilir yapmaz; adaptör ve runtime
   ayrı işlerdir.
 - AI'ın döndürdüğü `parts` dizisini doğrudan çizme; denetçiden geçir.
+
+---
+
+## 6. V2: yeni ek parça, element ve özellik anahtarı ekleme
+
+### Ek parça (silah modülü)
+
+1. `server/combat.js` → `ATTACHMENTS` içine kayıt ekle:
+   `id: { name, socket, cost, apply(stats) }`. `socket` `SOCKETS` içinde olmalı.
+2. Görsel parça istiyorsan `public/js/models.js` içindeki silah modeline küçük
+   bir kutu ekle (ayrı model gerekmez).
+3. İstemci paneli `renderAttachPanel` parçaları sunucudan gelen
+   `welcome.parts` listesinden okur; ek kod gerekmez.
+4. Test: `test/combat.test.mjs`'e istatistik değişimi, `test/smoke.mjs`'e
+   tak/sök/çakışma adımı ekle.
+
+### Element ve direnç
+
+1. `ELEMENTS`'e adı ekle, `RESIST_TABLE`'a satır ve sütun yaz (1.6 = zayıf,
+   0.3–0.4 = dirençli).
+2. İstemci hasar sayısı rengi: `public/css/style.css` içindeki
+   `.dmg-num.<element>` sınıfı.
+3. Silahın elementini `elementOf()` etiketten bulur; yeni bir etiket
+   `server/cubemind/data.js` içinde tanımlanmalı.
+
+### Özellik anahtarı (ayardan kapatma)
+
+1. `public/js/main.js` → `DEFAULT_SETTINGS`'e anahtar ekle (varsayılan açık).
+2. `server/index.js` → oda oluştururken `room.features`'a aynı anahtarı ekle.
+3. `syncRoomFeature` + `applySettings` içinde istemci davranışını bağla;
+   `low` kalite profilinde kapat.
+4. `public/index.html` ayarlar bölümüne toggle satırı, `main.js` döngüsüne
+   `data-feature` bağlantısı ekle.
+5. Smoke testinde host olmayanın değiştiremediğini ve host'un yayınladığını
+   doğrula.
+
+### Sık yapılan hatalar
+
+- `applyAttachments` girdi spec'ini mutasyona uğratmaz; sonucu kullan.
+- `calcDamage` varsayılan `rng` kullanır; testte sabit `rng` ver.
+- `checkPrompt` yalnız AI metni içindir; sohbet için `maskChat`.
+- Yeni `case` eklerken istemci `net.on` tarafını da yaz (AGENTS.md kuralı).
+
+### V2.1 desenleri
+
+- **NPC:** dünya mesh'i `world.setNpcs(list)` ile kurulur; sunucu listesi
+  `startRound` içinde `npcLayout(map)`'tan gelir. Yakınlık istemcide 3.6 m
+  ipucu, etkileşim sunucuda 8 m doğrulama.
+- **Ticaret:** fiyat `tradePrice(item, player.rep)` ile itibara göre düşer;
+  satın alma `npcTrade` içinde küp ve stok kontrolünden sonra uygulanır.
+- **Görev:** `makeQuest(rng, kind)` + `bumpQuests(player, kind, amount)`;
+  ödül yalnız `npcQuest {action:'claim'}` ile ve görev tamamsa verilir.
+- **Yönetmen:** `ratio = 1 - kalan/toplam`; dalga eşikleri 0/.25/.5/.75.
+  Destek paketi `nextSupplyIn`, nefes paketi düşük HP'de `breatheReady`.
+- **PWA bildirimi:** yalnız kullanıcı ayarı açıkken izin iste; sessiz saat
+  22:00–08:00 arasında `notify()` erken döner.
+
+### V2.2 desenleri
+
+- **Sıvı:** `liquidTouch` kaynağa komşu kazıyı işaretler; `stepLiquids` bütçesi 18
+  hücre/tick. Kaynak hücresi kazılmadan dolmaz. Testte `depthAt` sahte fonksiyonla verilir.
+- **Yangın:** `isFuel(map,i,j)` harita temasına bakar; `chance` tohumsuz `hash2` ile.
+  Yağmur `startRain(state, now, seconds)`; `announcedRain` bir kez duyuru.
+- **Hayvan:** `feedWildlife` 5.5 m ve 3 küp ister; güven 0.34 artar, 3. yemde evcil.
+  `stepWildlife` evcil hayvanı sahibine 4.5 m'ye kadar takip ettirir.
+- **Portal:** `placePortal` `groundCell` ile hizalıdır; `PORTAL.max=2`. `portalAt`
+  yalnız bağlı ve aynı sahipteki portalı döndürür.
+- **Hazine:** `createTreasures(map,rng,count)` aynı tohumla aynı yerleri verir;
+  `detectorFor` en yakın açılmamış sandığı `{dist,angle}` olarak döndürür.
+- **Hazine:** `openTreasure` tek seferlik ödül verir; `detectorFor`
+  `{ok:false,reason:'empty'|'cooldown'}` dönebilir. İstemci `notice` gösterir.
+- **Nişan:** `aimAssistDir(dir, targets, {strength, angleDeg})` hedef koordinatlarını
+  kamera konumuna göre (`ox/oy/oz`) bekler; dönen vektör normalize edilir.
+- **Harita doğma:** `buildSpawns` engel testi `spawnBlocked` ile; `GROUND` const'ına
+  kurulum sırasında erişme (TDZ). `groundCell` yalnız `GROUND` tanımından sonra çağrılabilir.
+- **Yönelim:** `facingYaw` ağırlığı `aim` 1 iken tam 1 olmalı; aksi hâlde gövde hedefe
+  tam dönmez. Kamera yönü `camYaw + PI`.
+- **Test:** `test/maps.test.mjs` her haritada 8 pad, ayrım, engel temizliği ve en uzak
+  respawn'ı; `test/motion.test.mjs` sarım/yön/strafe sınırlarını doğrular.

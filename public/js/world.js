@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { createCharacter } from './character.js';
 import { buildVoxelModel, disposeModel } from './models.js';
+import { buildProceduralModel } from './procmodel.js';
 import { themeTextures, setAnisotropy } from './textures.js';
 import { buildStructures } from './structures.js';
+import { facingYaw, strafeLean, lerpAngle, angleDelta, stepInterval } from './motion.js';
 
 const COMPANION_MODELS = new Set(['trex', 'luffy', 'zoro', 'naruto', 'goku', 'dragon', 'lion', 'wolf', 'robot', 'tank', 'genie', 'hero']);
 // Yerde yürüyen yoldaşlar (ejderha/cin havada kalır)
@@ -11,11 +13,6 @@ const GROUNDED_COMPANIONS = new Set(['trex', 'luffy', 'zoro', 'naruto', 'goku', 
 const COMPANION_SCALE = { trex: 1.18, luffy: 0.78, zoro: 0.78, naruto: 0.78, goku: 0.8, dragon: 1.28, lion: 1.0, wolf: 0.95, robot: 1.05, tank: 1.0, genie: 0.95, hero: 0.8 };
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const lerpAngle = (a, b, t) => {
-  let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
-  if (d < -Math.PI) d += Math.PI * 2;
-  return a + d * t;
-};
 
 export class World {
   constructor(canvas) {
@@ -64,13 +61,21 @@ export class World {
     this.remotes = new Map();
     this.companions = new Map();
     this.projectiles = new Map();
+    // V2.2 canlı dünya
+    this.liquidMeshes = new Map();
+    this.portalMeshes = new Map();
+    this.mapTheme = null;
+    this.lookScale = 1;
     this.fx = [];
     this.shake = 0;
+    this.cameraKick = 0;
+    this.camRoll = 0;
+    this.skyMesh = null;
 
     this.me = null;
     this.myId = null;
     this.camYaw = 0;
-    this.camPitch = 0.22;
+    this.camPitch = 0.26;
     this.aim = 0;        // 0 = normal, 1 = tam nisan
     this.aimTarget = 0;
 
@@ -92,12 +97,20 @@ export class World {
       slide: 0,
       slideDirX: 0,
       slideDirZ: 0,
+      yawRate: 0,
+      strafe: 0,
       crouch: 0,
       jetpackFuel: 1,
       stance: 0
     };
 
     this.tmp = new THREE.Vector3();
+    this.menuPointer = { x: 0, y: 0 };
+    this.menuPointerSmooth = { x: 0, y: 0 };
+    window.addEventListener('pointermove', (e) => {
+      this.menuPointer.x = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 2;
+      this.menuPointer.y = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
+    }, { passive: true });
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -128,6 +141,7 @@ export class World {
 
   // ------------------------------------------------------------ harita
   clearMap() {
+    this.clearSky();
     if (!this.mapGroup) return;
     this.scene.remove(this.mapGroup);
     this.mapGroup.traverse((o) => {
@@ -168,6 +182,10 @@ export class World {
     this.groundRemoved?.clear();
     this.groundMeshes = [];
     this.groundHighlight = null;
+    for (const m of this.liquidMeshes.values()) { m.parent?.remove(m); m.geometry?.dispose?.(); }
+    this.liquidMeshes.clear();
+    for (const p of this.portalMeshes.values()) { p.group.parent?.remove(p.group); p.group.traverse((o) => { o.geometry?.dispose?.(); o.material?.dispose?.(); }); }
+    this.portalMeshes.clear();
   }
 
   // ------------------------------------------------------------ zemin kazma
@@ -180,27 +198,29 @@ export class World {
   }
 
   groundRemaining(i, j) {
-    return 3 - (this.groundRemoved.get(this.groundKey(i, j)) || 0);
+    return (this.layerCount || 3) - (this.groundRemoved.get(this.groundKey(i, j)) || 0);
   }
 
   // Oyuncunun bastığı karonun üst yüksekliği (tamamen kazılmışsa çukura iner)
   groundHeightAt(x, z) {
     if (!this.groundTiles || !this.groundTiles.size) return 0;
-    const i = Math.round(x / 5), j = Math.round(z / 5);
+    const tile = this.tileSize || 5;
+    const i = Math.round(x / tile), j = Math.round(z / tile);
     const cell = this.groundTiles.get(this.groundKey(i, j));
     if (!cell) return 0;
-    return -(3 - this.groundRemaining(i, j)) * 0.55;
+    return -((this.layerCount || 3) - this.groundRemaining(i, j)) * 0.55;
   }
 
   groundTarget(pos, yaw) {
     if (!this.groundTiles || !this.groundTiles.size) return null;
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const tile = this.tileSize || 5;
     // Ayağının altındaki karoyu kazma: oyuncu kendi çukuruna düşmesin.
-    const selfI = Math.round(pos.x / 5), selfJ = Math.round(pos.z / 5);
+    const selfI = Math.round(pos.x / tile), selfJ = Math.round(pos.z / tile);
     let best = null;
     for (const dist of [2.4, 3.2, 4.0, 4.8, 5.6]) {
-      const i = Math.round((pos.x + fx * dist) / 5);
-      const j = Math.round((pos.z + fz * dist) / 5);
+      const i = Math.round((pos.x + fx * dist) / tile);
+      const j = Math.round((pos.z + fz * dist) / tile);
       if (i === selfI && j === selfJ) continue;
       const cell = this.groundTiles.get(this.groundKey(i, j));
       // Sunucu 7.5 m'den uzaktaki kazmayı reddeder; karo merkezini de kontrol et.
@@ -229,20 +249,21 @@ export class World {
     const h = this.groundHighlight;
     if (!h) return;
     if (!target) { h.visible = false; return; }
-    const depth = 3 - this.groundRemaining(target.i, target.j);
+    const depth = (this.layerCount || 3) - this.groundRemaining(target.i, target.j);
     h.visible = true;
     h.position.set(target.x, -depth * 0.55 + 0.035, target.z);
   }
 
   hideGroundTile(i, j, layer) {
     const cell = this.groundTiles?.get(this.groundKey(i, j));
-    if (!cell || layer < 0 || layer > 2 || cell.hidden.has(layer)) return false;
+    const layers = this.layerCount || 3;
+    if (!cell || !Number.isInteger(layer) || layer < 0 || layer >= layers || cell.hidden.has(layer)) return false;
     const inst = this.groundMeshes[layer];
-    const idx = cell.slots[layer];
-    if (!inst || idx < 0) return false;
+    const slots = cell.slots[layer];
+    if (!inst || !slots || !slots.length) return false;
     cell.hidden.add(layer);
     const m = new THREE.Matrix4().makeScale(0.0001, 0.0001, 0.0001);
-    inst.setMatrixAt(idx, m);
+    for (const idx of slots) inst.setMatrixAt(idx, m);
     inst.instanceMatrix.needsUpdate = true;
     this.groundRemoved.set(this.groundKey(i, j), (this.groundRemoved.get(this.groundKey(i, j)) || 0) + 1);
     return true;
@@ -259,8 +280,8 @@ export class World {
   }
 
   spawnTransferCubes(cell, gain) {
-    const count = Math.max(1, Math.min(12, Math.round(gain)));
-    const geo = new THREE.BoxGeometry(0.2, 0.2, 0.2);
+    const count = Math.max(1, Math.min(20, Math.round(gain * 2)));
+    const geo = new THREE.BoxGeometry(0.15, 0.15, 0.15);
     const mat = new THREE.MeshStandardMaterial({
       color: 0xffcf5c,
       emissive: 0xffa41f,
@@ -289,6 +310,50 @@ export class World {
       });
     }
     this.debris.push({ mesh, chunks, life: 0.95, maxLife: 0.95, homing: true });
+  }
+
+  // Küp yerleştirme (özellik: zemin örme). Kazılmış en üst katmanı geri açar.
+  restoreGroundLayer(i, j) {
+    const cell = this.groundTiles?.get(this.groundKey(i, j));
+    if (!cell) return false;
+    const layers = this.layerCount || 3;
+    let layer = -1;
+    for (let l = layers - 1; l >= 0; l--) {
+      if (cell.hidden.has(l)) { layer = l; break; }
+    }
+    if (layer < 0) return false;
+    const inst = this.groundMeshes[layer];
+    const slots = cell.slots[layer];
+    if (!inst || !slots || !slots.length) return false;
+    cell.hidden.delete(layer);
+    const sub = this.subCount || 3;
+    const subSize = this.subSize || (this.tileSize || 5) / sub;
+    const thick = this.layerThick || 0.55;
+    const m = new THREE.Matrix4();
+    for (let n = 0; n < slots.length; n++) {
+      const sz = Math.floor(n / sub), sx = n % sub;
+      const px = cell.x + (sx + 0.5 - sub / 2) * subSize;
+      const pz = cell.z + (sz + 0.5 - sub / 2) * subSize;
+      m.makeTranslation(px, -layer * thick - thick / 2, pz);
+      inst.setMatrixAt(slots[n], m);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    const key = this.groundKey(i, j);
+    this.groundRemoved.set(key, Math.max(0, (this.groundRemoved.get(key) || 0) - 1));
+    this.burst(cell.x, 0.35, cell.z, 0x6ee7a8, 6, 2);
+    return true;
+  }
+
+  // En yakın kazılmış (küp yerleştirilebilir) karo.
+  nearestPlaceable(pos, maxDist = 7) {
+    if (!this.groundTiles) return null;
+    let best = null, bd = maxDist;
+    for (const [, cell] of this.groundTiles) {
+      if (!cell.hidden || !cell.hidden.size) continue;
+      const d = Math.hypot(cell.x - pos.x, cell.z - pos.z);
+      if (d < bd) { bd = d; best = cell; }
+    }
+    return best;
   }
 
   // Patlamada zemin karolarını parçalayıp savur
@@ -437,13 +502,11 @@ export class World {
         epic: 0xff4d8d,
         legendary: 0x6ee7a8
       }
-      const c = rarityColors[s.c] || 0xffcf5c
-      const material = new THREE.MeshStandardMaterial({
+      // Match shape color to rarity by value
+      // Use MeshBasicMaterial for menu - shows color without needing lighting
+      const c = rarityColors[s.c] !== undefined ? rarityColors[s.c] : 0xffcf5c
+      const material = new THREE.MeshBasicMaterial({
         color: c,
-        emissive: c,
-        emissiveIntensity: 0.5 + Math.random() * 0.3,
-        roughness: 0.3 + Math.random() * 0.2,
-        metalness: 0.4 + Math.random() * 0.3,
         side: THREE.DoubleSide
       })
       const m = new THREE.Mesh(
@@ -454,6 +517,98 @@ export class World {
       m.userData.menuFloat = Math.random() * 6;
       g.add(m);
     }
+    // --- kahraman küp: yavaş dönen, kenarları parlayan merkez parça ---
+    const heroCore = new THREE.Mesh(
+      new THREE.BoxGeometry(2.1, 2.1, 2.1),
+      new THREE.MeshStandardMaterial({
+        color: 0x0c1a30,
+        emissive: 0x1b6ea8,
+        emissiveIntensity: 0.55,
+        roughness: 0.35,
+        metalness: 0.7,
+        transparent: true,
+        opacity: 0.92
+      })
+    );
+    heroCore.position.set(0, 2.0, -3.6);
+    heroCore.userData.menuHero = true;
+    g.add(heroCore);
+    const heroEdges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(heroCore.geometry),
+      new THREE.LineBasicMaterial({ color: 0x6fe2ff, transparent: true, opacity: 0.85 })
+    );
+    heroEdges.position.copy(heroCore.position);
+    heroEdges.userData.menuHeroEdges = true;
+    g.add(heroEdges);
+    const heroGlow = new THREE.Mesh(
+      new THREE.BoxGeometry(2.5, 2.5, 2.5),
+      new THREE.MeshBasicMaterial({ color: 0x35d0ff, transparent: true, opacity: 0.07, depthWrite: false })
+    );
+    heroGlow.position.copy(heroCore.position);
+    heroGlow.userData.menuHeroGlow = true;
+    g.add(heroGlow);
+
+    // --- yörünge halkaları ---
+    const rings = [];
+    for (const [radius, thick, color, tilt, speed] of [
+      [3.4, 0.045, 0x35d0ff, 0.42, 0.22],
+      [4.6, 0.035, 0xff4d8d, -0.55, -0.16]
+    ]) {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(radius, thick, 8, 96),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5, fog: false })
+      );
+      ring.position.set(0, 2.0, -3.6);
+      ring.rotation.x = Math.PI / 2 + tilt;
+      ring.userData.menuRing = speed;
+      g.add(ring);
+      rings.push(ring);
+    }
+
+    // --- yörüngede dönen küçük küpler ---
+    for (let i = 0; i < 12; i++) {
+      const size = 0.18 + (i % 4) * 0.09;
+      const color = [0x35d0ff, 0xff4d8d, 0xffcf5c, 0x6ee7a8][i % 4];
+      const cube = new THREE.Mesh(
+        new THREE.BoxGeometry(size, size, size),
+        new THREE.MeshStandardMaterial({
+          color,
+          emissive: color,
+          emissiveIntensity: 0.9,
+          roughness: 0.3,
+          metalness: 0.4
+        })
+      );
+      const speed = (i % 2 ? 1 : -1) * (0.16 + (i % 5) * 0.045);
+      cube.userData.menuOrbit = {
+        radius: 2.6 + (i % 6) * 0.42,
+        y: 3.4 + Math.sin(i * 1.7) * 1.5,
+        phase: (i / 12) * Math.PI * 2,
+        speed,
+        bobAmp: 0.18 + (i % 3) * 0.08
+      };
+      g.add(cube);
+    }
+
+    // --- toz parçacıkları ---
+    const dustCount = 140;
+    const dustPos = new Float32Array(dustCount * 3);
+    for (let i = 0; i < dustCount; i++) {
+      const r = 2 + Math.random() * 6;
+      const a = Math.random() * Math.PI * 2;
+      dustPos[i * 3] = Math.cos(a) * r;
+      dustPos[i * 3 + 1] = Math.random() * 6 - 0.5;
+      dustPos[i * 3 + 2] = Math.sin(a) * r - 2;
+    }
+    const dustGeo = new THREE.BufferGeometry();
+    dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+    const dust = new THREE.Points(
+      dustGeo,
+      new THREE.PointsMaterial({ color: 0x9fe8ff, size: 0.06, transparent: true, opacity: 0.55, depthWrite: false })
+    );
+    dust.userData.menuDust = true;
+    g.add(dust);
+
     this.scene.add(g);
     this.menuTime = 0;
   }
@@ -461,14 +616,72 @@ export class World {
   updateMenu(dt) {
     if (!this.menuGroup) return;
     this.menuTime = (this.menuTime || 0) + dt;
+    const t = this.menuTime;
+    const pointer = this.menuPointer || { x: 0, y: 0 };
+    this.menuPointerSmooth.x += (pointer.x - this.menuPointerSmooth.x) * (1 - Math.exp(-dt * 3));
+    this.menuPointerSmooth.y += (pointer.y - this.menuPointerSmooth.y) * (1 - Math.exp(-dt * 3));
+    const px = this.menuPointerSmooth.x;
+    const py = this.menuPointerSmooth.y;
+
+    let hero = null;
+    let heroEdges = null;
+    let heroGlow = null;
     for (const m of this.menuGroup.children) {
-      if (m.userData.menuFloat === undefined) continue;
-      m.rotation.x += dt * 0.35;
-      m.rotation.y += dt * 0.5;
-      m.position.y += Math.sin(this.menuTime * 1.3 + m.userData.menuFloat) * dt * 0.35;
+      if (m.userData.menuFloat !== undefined) {
+        m.rotation.x += dt * 0.35;
+        m.rotation.y += dt * 0.5;
+        m.position.y += Math.sin(t * 1.3 + m.userData.menuFloat) * dt * 0.35;
+      }
+      if (m.userData.menuHero) hero = m;
+      if (m.userData.menuHeroEdges) heroEdges = m;
+      if (m.userData.menuHeroGlow) heroGlow = m;
+      if (m.userData.menuRing) {
+        m.rotation.z += m.userData.menuRing * dt;
+        m.rotation.y += m.userData.menuRing * dt * 0.35;
+      }
+      if (m.userData.menuOrbit) {
+        const o = m.userData.menuOrbit;
+        const a = o.phase + t * o.speed;
+        m.position.set(Math.cos(a) * o.radius, o.y + Math.sin(t * 0.9 + o.phase) * o.bobAmp, -3.6 + Math.sin(a) * o.radius);
+        m.rotation.x += dt * 0.7;
+        m.rotation.y += dt * 0.9;
+      }
+      if (m.userData.menuDust) {
+        m.rotation.y += dt * 0.03;
+        m.position.y = Math.sin(t * 0.25) * 0.25;
+      }
     }
-    this.camera.position.set(Math.sin(this.menuTime * 0.15) * 1.2, 3.1, 7.4);
-    this.camera.lookAt(0, 1.6, 0);
+
+    if (hero) {
+      hero.rotation.y += dt * 0.22;
+      hero.rotation.x = 0.35 + Math.sin(t * 0.3) * 0.12;
+      const pulse = 0.5 + Math.sin(t * 1.6) * 0.22;
+      hero.material.emissiveIntensity = pulse;
+      hero.position.y = 2.0 + Math.sin(t * 0.8) * 0.12;
+      if (heroEdges) {
+        heroEdges.rotation.copy(hero.rotation);
+        heroEdges.position.copy(hero.position);
+        heroEdges.material.opacity = 0.6 + Math.sin(t * 1.6) * 0.3;
+      }
+      if (heroGlow) {
+        heroGlow.rotation.copy(hero.rotation);
+        heroGlow.position.copy(hero.position);
+        const s = 1 + Math.sin(t * 1.6) * 0.05;
+        heroGlow.scale.setScalar(s);
+      }
+    }
+
+    // kamera: yavaş yörünge + fare paralaksı + nefes
+    const orbit = Math.sin(t * 0.11) * 2.0;
+    const targetX = orbit + px * 1.1;
+    const targetY = 3.1 + Math.sin(t * 0.42) * 0.1 - py * 0.35;
+    const targetZ = 7.4 + Math.cos(t * 0.11) * 0.5;
+    if (!this.menuCam) this.menuCam = { x: targetX, y: targetY, z: targetZ };
+    this.menuCam.x += (targetX - this.menuCam.x) * (1 - Math.exp(-dt * 2.4));
+    this.menuCam.y += (targetY - this.menuCam.y) * (1 - Math.exp(-dt * 2.4));
+    this.menuCam.z += (targetZ - this.menuCam.z) * (1 - Math.exp(-dt * 2.4));
+    this.camera.position.set(this.menuCam.x, this.menuCam.y, this.menuCam.z);
+    this.camera.lookAt(0, 1.7, -0.4);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -482,10 +695,97 @@ export class World {
     this.menuGroup = null;
   }
 
+  // --- gökyüzü: dikey gradyan + güneş diski + ufuk parlaması ---
+  buildSky(t) {
+    this.clearSky();
+    const accent = new THREE.Color(t.accent || 0x35d0ff);
+    const top = new THREE.Color(t.sky || 0x0a1020).lerp(accent, 0.14);
+    const horizon = new THREE.Color(t.fog || t.sky || 0x4a6d88).lerp(new THREE.Color(0xffffff), 0.06);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        topColor: { value: top.clone().multiplyScalar(2.1) },
+        midColor: { value: horizon.clone().multiplyScalar(1.7) },
+        lowColor: { value: horizon.clone().multiplyScalar(0.7) },
+        accent: { value: accent }
+      },
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      vertexShader: `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 midColor;
+        uniform vec3 lowColor;
+        uniform vec3 accent;
+        varying vec3 vDir;
+        void main() {
+          float h = clamp(vDir.y * 0.5 + 0.5, 0.0, 1.0);
+          vec3 c = mix(lowColor, midColor, smoothstep(0.38, 0.52, h));
+          c = mix(c, topColor, smoothstep(0.52, 0.95, h));
+          // ufuk çizgisinde ince renk parlaması
+          float band = pow(max(0.0, 1.0 - abs(vDir.y - 0.02) * 7.0), 2.0);
+          c += accent * band * 0.42;
+          gl_FragColor = vec4(c, 1.0);
+        }
+      `
+    });
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(240, 32, 20), mat);
+    dome.frustumCulled = false;
+    dome.renderOrder = -10;
+    dome.userData.sky = true;
+    this.scene.add(dome);
+    this.skyMesh = dome;
+
+    // güneş: ışığın geldiği yönde parlak disk + hale
+    const sunDir = new THREE.Vector3(9, 20, 7).normalize().multiplyScalar(200);
+    const sun = new THREE.Mesh(
+      new THREE.CircleGeometry(9, 32),
+      new THREE.MeshBasicMaterial({ color: 0xfff0c2, transparent: true, opacity: 0.95, depthWrite: false, fog: false })
+    );
+    sun.position.copy(sunDir);
+    sun.lookAt(0, 0, 0);
+    this.scene.add(sun);
+
+    const halo = new THREE.Mesh(
+      new THREE.CircleGeometry(26, 32),
+      new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.12, depthWrite: false, fog: false })
+    );
+    halo.position.copy(sunDir).multiplyScalar(0.98);
+    halo.lookAt(0, 0, 0);
+    this.scene.add(halo);
+
+    this.skyExtras = [sun, halo];
+  }
+
+  clearSky() {
+    if (this.skyMesh) {
+      this.scene.remove(this.skyMesh);
+      this.skyMesh.geometry?.dispose();
+      this.skyMesh.material?.dispose?.();
+      this.skyMesh = null;
+    }
+    if (this.skyExtras) {
+      for (const m of this.skyExtras) {
+        this.scene.remove(m);
+        m.geometry?.dispose();
+        m.material?.dispose?.();
+      }
+      this.skyExtras = null;
+    }
+  }
+
   buildMap(map, cubes) {
     this.hideMenuBackdrop();
     this.clearMap();
     this.map = map;
+    this.mapTheme = map.theme;
+    this.mapId = map.id;
     this.radius = map.radius;
     this.gravity = map.gravity ?? -24;
     const t = map.theme;
@@ -493,7 +793,9 @@ export class World {
     // Tema gokyuzu rengi
     this.scene.background = new THREE.Color(t.sky);
     // Expansive fog with gentle falloff
-    this.scene.fog = new THREE.FogExp2(t.fog || 0x4a6d88, 0.012);
+    // Görüş mesafesi oynanabilirlik için biraz açık: 40 m'deki siper seçilebilsin.
+    this.scene.fog = new THREE.FogExp2(t.fog || 0x4a6d88, 0.0088);
+    this.buildSky(t);
     // Add distant starfield for non-urban themes (except dune)
     if (t.name !== 'dune') {
       const starCount = 320;
@@ -528,9 +830,9 @@ export class World {
       .filter((c) => c.isLight && c.userData.mapLight)
       .forEach((l) => this.scene.remove(l));
 
-    const hemi = new THREE.HemisphereLight(t.light, t.ground, 1.25);
+    const hemi = new THREE.HemisphereLight(t.light, t.ground, 1.65);
     hemi.userData.mapLight = true;
-    const dir = new THREE.DirectionalLight(0xffffff, 2.0);
+    const dir = new THREE.DirectionalLight(0xffffff, 2.3);
     dir.position.set(9, 20, 7);
     dir.userData.mapLight = true;
     const rim = new THREE.PointLight(t.accent, 90, map.radius * 3);
@@ -541,9 +843,14 @@ export class World {
     warm.userData.mapLight = true;
     this.scene.add(hemi, dir, rim, warm);
 
-    // zemin - 3 katmanlı küp ızgarası (sunucuyla aynı 5 m karo ölçüsü)
+    // zemin - 3 katmanlı küp ızgarası (sunucuyla aynı 5 m karo ölçüsü).
+    // Her karo SUB×SUB küçük küpten oluşur; zemin dev bloklar gibi değil,
+    // tek tek dizilmiş küpler gibi görünür.
     const textures = themeTextures(t);
-    const TILE = 5, LAYERS = 3, THICK = 0.55;
+    const TILE = 5, LAYERS = 3, THICK = 0.55, SUB = 3;
+    const SUB_SIZE = TILE / SUB;
+    this.layerCount = LAYERS;
+    this.tileSize = TILE;
     this.groundTiles = new Map();
     this.groundRemoved = new Map();
     this.groundMeshes = [];
@@ -560,12 +867,16 @@ export class World {
           if ((o.y || 0) > 0.5) continue; // havadaki platform zeminin altını kesmez
           if (Math.abs(x - o.x) < o.w / 2 + TILE * 0.45 && Math.abs(z - o.z) < o.d / 2 + TILE * 0.45) { blocked = true; break; }
         }
-        if (!blocked) cells.push({ i, j, x, z, slots: [-1, -1, -1], hidden: new Set() });
+        if (!blocked) cells.push({ i, j, x, z, slots: [[], [], []], hidden: new Set() });
       }
     }
 
-    const tileGeo = new THREE.BoxGeometry(TILE - 0.12, THICK, TILE - 0.12);
+    this.subCount = SUB;
+    this.subSize = SUB_SIZE;
+    this.layerThick = THICK;
+    const tileGeo = new THREE.BoxGeometry(SUB_SIZE - 0.07, THICK, SUB_SIZE - 0.07);
     const tmpMat = new THREE.Matrix4();
+    const subs = SUB * SUB;
     // Zemin artık prosedürel doku kullanıyor: her karo kendi panel/kum/buz
     // detayını taşır, instance rengi sadece açık-koyu dama etkisi verir.
     for (let layer = 0; layer < LAYERS; layer++) {
@@ -576,16 +887,23 @@ export class World {
         roughness: 0.84,
         metalness: 0.1
       });
-      const inst = new THREE.InstancedMesh(tileGeo, mat, cells.length);
+      const inst = new THREE.InstancedMesh(tileGeo, mat, cells.length * subs);
       inst.receiveShadow = true;
       inst.frustumCulled = false;
-      cells.forEach((cell, idx) => {
-        cell.slots[layer] = idx;
-        tmpMat.makeTranslation(cell.x, -layer * THICK - THICK / 2, cell.z);
-        inst.setMatrixAt(idx, tmpMat);
-        const checker = (cell.i + cell.j) & 1 ? 1.06 : 0.97;
-        const shade = 1 + ((cell.i * 7 + cell.j * 13) % 5 - 2) * 0.014;
-        inst.setColorAt(idx, new THREE.Color().setScalar(checker * shade * layerShade));
+      cells.forEach((cell, ci) => {
+        for (let sz = 0; sz < SUB; sz++) {
+          for (let sx = 0; sx < SUB; sx++) {
+            const idx = ci * subs + sz * SUB + sx;
+            cell.slots[layer].push(idx);
+            const px = cell.x + (sx + 0.5 - SUB / 2) * SUB_SIZE;
+            const pz = cell.z + (sz + 0.5 - SUB / 2) * SUB_SIZE;
+            tmpMat.makeTranslation(px, -layer * THICK - THICK / 2, pz);
+            inst.setMatrixAt(idx, tmpMat);
+            const checker = (cell.i + cell.j) & 1 ? 1.06 : 0.97;
+            const shade = 1 + (((cell.i * 7 + cell.j * 13 + sx * 3 + sz * 5) % 5) - 2) * 0.02;
+            inst.setColorAt(idx, new THREE.Color().setScalar(checker * shade * layerShade));
+          }
+        }
       });
       inst.instanceMatrix.needsUpdate = true;
       if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
@@ -598,7 +916,7 @@ export class World {
     const grid = new THREE.GridHelper(map.radius * 2, Math.floor((map.radius * 2) / TILE), t.accent, t.accent);
     grid.position.y = 0.016;
     grid.material.transparent = true;
-    grid.material.opacity = 0.22;
+    grid.material.opacity = 0.3;
     grid.material.depthWrite = false;
     g.add(grid);
 
@@ -663,6 +981,34 @@ export class World {
     glowRing.position.y = 0.4;
     g.add(glowRing);
 
+    // Doğma padleri: oyuncu nereden başladığını ve merkeze yönü görsün.
+    // Sunucu aynı noktaları kullanır (map.spawns), yani görsel ile fizik aynı.
+    for (const s of map.spawns || []) {
+      const pad = new THREE.Group();
+      pad.position.set(s.x, 0.028, s.z);
+      pad.rotation.y = s.yaw || Math.atan2(-s.x, -s.z);
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(1.15, 1.42, 32),
+        new THREE.MeshBasicMaterial({ color: t.accent, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      pad.add(ring);
+      const disc = new THREE.Mesh(
+        new THREE.CircleGeometry(1.1, 32),
+        new THREE.MeshBasicMaterial({ color: t.accent, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false })
+      );
+      disc.rotation.x = -Math.PI / 2;
+      pad.add(disc);
+      const arrow = new THREE.Mesh(
+        new THREE.ConeGeometry(0.2, 0.55, 4),
+        new THREE.MeshBasicMaterial({ color: t.accent, transparent: true, opacity: 0.65, depthWrite: false })
+      );
+      arrow.rotation.x = Math.PI / 2;
+      arrow.position.set(0, 0.06, 1.0);
+      pad.add(arrow);
+      g.add(pad);
+    }
+
     // engeller
     const obstacleColors = {
       neon: 0x1d2b4d,
@@ -677,7 +1023,7 @@ export class World {
     const boxMat = new THREE.MeshStandardMaterial({
       color: obstacleColors[t.deco] ?? new THREE.Color(t.groundEdge).offsetHSL(0, 0.05, 0.1),
       map: textures.wall,
-      emissive: new THREE.Color(t.accent).multiplyScalar(0.05),
+      emissive: new THREE.Color(t.accent).multiplyScalar(0.1),
       roughness: 0.72,
       metalness: 0.3
     });
@@ -693,7 +1039,7 @@ export class World {
       roughness: 0.42,
       metalness: 0.62
     });
-    const edgeMat = new THREE.LineBasicMaterial({ color: t.accent, transparent: true, opacity: 0.55 });
+    const edgeMat = new THREE.LineBasicMaterial({ color: t.accent, transparent: true, opacity: 0.72 });
     const treeTrunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3020, roughness: 1 });
     const treeLeafMat = new THREE.MeshStandardMaterial({ color: 0x3f7a45, roughness: 0.95, flatShading: true });
     for (const o of map.obstacles) {
@@ -719,10 +1065,28 @@ export class World {
       } else {
         const mesh = new THREE.Mesh(new THREE.BoxGeometry(o.w, o.h, o.d), boxMat);
         mesh.position.set(o.x, o.h / 2, o.z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
         g.add(mesh);
         const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), edgeMat);
         edges.position.copy(mesh.position);
         g.add(edges);
+        // Neon kuşak: büyük bloklar düz kutu gibi değil, "arena duvarı" gibi okunsun
+        if (o.h >= 1.6) {
+          const bandH = 0.09;
+          const band = new THREE.Mesh(
+            new THREE.BoxGeometry(o.w + 0.06, bandH, o.d + 0.06),
+            new THREE.MeshBasicMaterial({ color: t.accent, transparent: true, opacity: 0.42 })
+          );
+          band.position.set(o.x, o.h * 0.62, o.z);
+          g.add(band);
+          const cap = new THREE.Mesh(
+            new THREE.BoxGeometry(o.w + 0.02, 0.06, o.d + 0.02),
+            new THREE.MeshBasicMaterial({ color: t.groundEdge || t.accent, transparent: true, opacity: 0.5 })
+          );
+          cap.position.set(o.x, o.h - 0.03, o.z);
+          g.add(cap);
+        }
       }
       this.obstacles.push({ x: o.x, y: o.y || 0, z: o.z, w: o.w, h: o.h, d: o.d });
     }
@@ -763,7 +1127,7 @@ function assignCubeType(rnd) {
 }
 
 // küpler
-    const cubeGeo = new THREE.BoxGeometry(0.2, 0.2, 0.2);
+    const cubeGeo = new THREE.BoxGeometry(0.15, 0.15, 0.15);
     for (const c of cubes) {
       c.type = assignCubeType(mulberry32(c.id));
       const typeData = CUBE_TYPES.find(t => t.id === c.type);
@@ -1523,7 +1887,7 @@ function assignCubeType(rnd) {
   // ------------------------------------------------------------ girdi
   setLook(dx, dy) {
     // Nisan alirken hassasiyet dusuyor (sag tik scope)
-    const sens = 0.0055 * (1 - 0.5 * this.aim);
+    const sens = 0.0055 * (1 - 0.5 * this.aim) * (this.lookScale || 1);
     this.camYaw -= dx * sens;
     this.camPitch = clamp(this.camPitch + dy * sens * 0.727, -0.22, 0.92);
   }
@@ -1599,6 +1963,17 @@ function assignCubeType(rnd) {
     let maxSpeed = 6.1;
     if (L.crouch) maxSpeed = 3.0;
     else if (sprinting) maxSpeed = 8.9;
+    else maxSpeed = 6.1;
+
+    // --- MOMENTUM BOOST: ileri tuşu basılı tutulunca hız artışı ---
+    const momentumBoost = input.momentum * 2.5; // 0.0 - 2.0 arası boost
+    let newMaxSpeed = L.crouch ? 3.0 : L.sliding ? 6.5 : !L.grounded ? 6.1 : 6.1 + momentumBoost;
+    // 7 · sıvı içinde yavaşlama (su %45, lav %65 yavaşlatır).
+    const liq = this.liquidAt(L.pos.x, L.pos.z);
+    if (liq && liq.kind !== 'stone') newMaxSpeed *= liq.kind === 'lava' ? 0.35 : 0.55;
+    if (newMaxSpeed !== maxSpeed) {
+      maxSpeed = newMaxSpeed;
+    }
 
     // --- yatay hareket: ivme + sürtünme ---
     const accel = L.grounded ? (L.crouch ? 10 : 15) : 7.2;
@@ -1717,12 +2092,21 @@ function assignCubeType(rnd) {
 
     L.speed = Math.hypot(L.vel.x, L.vel.z);
 
-    // --- yön: hareket ederken hıza, dururken kameraya döner ---
-    if (L.speed > 0.6) {
-      L.yaw = lerpAngle(L.yaw, Math.atan2(L.vel.x, L.vel.z), 1 - Math.exp(-dt * 14));
-    } else {
-      L.yaw = lerpAngle(L.yaw, this.camYaw + Math.PI, 1 - Math.exp(-dt * 8));
-    }
+    // --- yön: dururken kameraya, koşarken harekete; nişanda gövde hedefe döner ---
+    const moving = L.speed > 0.6;
+    const moveYaw = Math.atan2(L.vel.x, L.vel.z);
+    const aimYaw = this.camYaw + Math.PI;
+    const targetYaw = facingYaw({
+      moveYaw,
+      aimYaw,
+      aim: this.aim,
+      firing: this.fireTimer > 0,
+      moving
+    });
+    const prevYaw = L.yaw;
+    L.yaw = lerpAngle(L.yaw, targetYaw, 1 - Math.exp(-dt * (moving ? 14 : 9)));
+    L.yawRate = angleDelta(prevYaw, L.yaw) / Math.max(dt, 1e-4);
+    L.strafe = moving ? strafeLean(L.vel.x, L.vel.z, L.yaw) : 0;
 
     // istemci sunucudan cok uzaksa duzelt
     const s = this.serverPos;
@@ -1738,6 +2122,7 @@ function assignCubeType(rnd) {
   // Horizontal collision - slide along walls + küçük basamakları tırman
   collideHorizontal() {
     const L = this.local;
+    L.hitWall = false;
     const r = 0.42;
     const headY = L.pos.y + 1.75;
     for (const o of this.obstacles) {
@@ -1760,6 +2145,7 @@ function assignCubeType(rnd) {
 
       if (ox < oz) L.pos.x += Math.sign(dx || 1) * ox;
       else L.pos.z += Math.sign(dz || 1) * oz;
+      L.hitWall = true;
     }
     const dist = Math.hypot(L.pos.x, L.pos.z);
     const lim = this.radius - 1.1;
@@ -1814,6 +2200,10 @@ function assignCubeType(rnd) {
 
     this.updateDebris(dt);
 
+    for (const p of this.portalMeshes.values()) {
+      p.ring.rotation.z += dt * 0.9;
+      p.inner.rotation.z -= dt * 0.5;
+    }
     // yerel karakter
     if (this.me) {
       const L = this.local;
@@ -1839,6 +2229,9 @@ function assignCubeType(rnd) {
         sliding: L.slide > 0,
         aiming: this.aim,
         aimPitch: this.camPitch,
+        aimOffset: angleDelta(L.yaw, this.camYaw + Math.PI),
+        strafe: L.strafe,
+        turnRate: L.yawRate,
         camera: this.camera
       });
     }
@@ -1852,21 +2245,23 @@ function assignCubeType(rnd) {
     this.bobTime += dt * (2.4 + L.speed * 0.85) * (stride > 0.05 ? 1 : 0.15);
     const bobY = Math.sin(this.bobTime * 2) * 0.035 * stride;
     const bobX = Math.cos(this.bobTime) * 0.028 * stride;
-    const target = this.tmp.set(L.pos.x, L.pos.y + 1.38 - L.stance + bobY - (L.landDip || 0) * 0.6, L.pos.z);
+    const target = this.tmp.set(L.pos.x, L.pos.y + 1.5 - L.stance + bobY - (L.landDip || 0) * 0.6, L.pos.z);
     // Sag tik scope: kamera yaklasir + FOV daralir
     this.aim += (this.aimTarget - this.aim) * (1 - Math.exp(-dt * 12));
+    this.cameraKick *= Math.exp(-dt * 11);
+    target.y += this.cameraKick * 0.045;
     // Nisanda kamera omuza kayar, karakter nisangahi kapatmaz
     const aimRightX = Math.cos(this.camYaw);
     const aimRightZ = -Math.sin(this.camYaw);
     target.x += aimRightX * (0.75 * this.aim + bobX);
     target.z += aimRightZ * (0.75 * this.aim + bobX);
     target.y += 0.12 * this.aim;
-    const dist = 6.6 - 1.3 * this.aim;
+    const dist = 7.4 - 1.4 * this.aim;
     const cp = Math.cos(this.camPitch);
     const desired = new THREE.Vector3(
-      target.x + Math.sin(this.camYaw) * cp * dist,
-      target.y + Math.sin(this.camPitch) * dist + 0.55,
-      target.z + Math.cos(this.camYaw) * cp * dist
+              target.x + Math.sin(this.camYaw) * cp * dist,
+        target.y + Math.sin(this.camPitch) * dist + 0.55 + this.cameraKick * 0.08,
+        target.z + Math.cos(this.camYaw) * cp * dist
     );
     const safe = this.cameraSafe(target, desired);
     // Yumusak kamera takibi
@@ -1890,6 +2285,10 @@ function assignCubeType(rnd) {
     }
 
     this.camera.lookAt(target.x, target.y + 0.1 * (1 - this.aim), target.z);
+    // hafif kamera eğimi: yana koşarken yatma, inişte öne çökme
+    const rollTarget = clamp(-L.strafe * 0.055 - (L.landDip || 0) * 0.1, -0.1, 0.1);
+    this.camRoll += (rollTarget - this.camRoll) * (1 - Math.exp(-dt * 9));
+    this.camera.rotateZ(this.camRoll);
 
     // sahne dekoru animasyonu
     if (this.mapGroup) {
@@ -1941,8 +2340,8 @@ function assignCubeType(rnd) {
     }
 
     // Movement dust particles when running on ground
-    if (L.grounded && L.speed > 3 && dt > 0.016 && (L.slide > 0 || L.speed > 5.5)) {
-      const dustCount = Math.floor((L.speed - 3) / 2);
+    if (L.grounded && L.speed > 3.6 && dt > 0.014 && (L.slide > 0 || L.speed > 4.6)) {
+      const dustCount = Math.min(4, Math.floor((L.speed - 3) / 2));
       for (let d = 0; d < dustCount; d++) {
         const dustGeo = new THREE.BoxGeometry(0.1, 0.02, 0.1);
         const dustMat = new THREE.MeshBasicMaterial({
@@ -1954,10 +2353,11 @@ function assignCubeType(rnd) {
         const dust = new THREE.Mesh(dustGeo, dustMat);
         dust.position.copy(L.pos);
         dust.position.y = Math.max(0.1, L.pos.y - 0.2);
-        // Offset from character center based on movement direction
+        // Ayakların arkasına, hareket yönünün tersine düşsün.
         const dir = Math.atan2(L.vel.x, L.vel.z);
-        dust.position.x += Math.cos(dir) * (0.3 + Math.random() * 0.2);
-        dust.position.z += Math.sin(dir) * (0.3 + Math.random() * 0.2);
+        const back = 0.22 + Math.random() * 0.22;
+        dust.position.x -= Math.sin(dir) * back + (Math.random() - 0.5) * 0.18;
+        dust.position.z -= Math.cos(dir) * back + (Math.random() - 0.5) * 0.18;
         dust.rotation.z = dir + (Math.random() - 0.5) * 0.3;
         dust.scale.setScalar(0.5 + Math.random() * 0.3);
         this.scene.add(dust);
@@ -2000,6 +2400,7 @@ function assignCubeType(rnd) {
 
     // yoldaşlar
     for (const [, c] of this.companions) {
+      if (!c.mesh.visible) continue;
       c.mesh.rotation.y += dt * 0.28;
       if (c.ring) c.ring.rotation.z += dt * 1.4;
     }
@@ -2107,6 +2508,87 @@ function assignCubeType(rnd) {
     }
   }
 
+  // V2.2 · sunucudan gelen canlı dünya (sıvı, yangın, hayvan, portal).
+  setSim(msg) {
+    if (!msg) return;
+    if (Array.isArray(msg.liquids)) {
+      const seen = new Set();
+      for (const c of msg.liquids) {
+        const k = c.i + ',' + c.j;
+        seen.add(k);
+        let m = this.liquidMeshes.get(k);
+        if (!m) {
+          const geo = new THREE.PlaneGeometry(4.9, 4.9);
+          m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+            color: 0x2f9bff, transparent: true, opacity: 0.7, roughness: 0.15,
+            metalness: 0.1, depthWrite: false
+          }));
+          m.rotation.x = -Math.PI / 2;
+          m.position.set(c.i * 5, 0.06, c.j * 5);
+          this.scene.add(m);
+          this.liquidMeshes.set(k, m);
+        }
+        const stone = c.kind === 'stone';
+        m.material.color.setHex(stone ? 0x6b7280 : c.kind === 'lava' ? 0xff5a1f : 0x2f9bff);
+        m.material.emissive?.setHex(stone ? 0x000000 : c.kind === 'lava' ? 0x8a1c00 : 0x062a50);
+        m.material.opacity = stone ? 0.95 : 0.55 + Math.min(4, c.level) * 0.055;
+        m.position.y = stone ? 0.04 : 0.06;
+        m.userData.liquid = { kind: c.kind, level: c.level };
+      }
+      for (const [k, m] of this.liquidMeshes) {
+        if (seen.has(k)) continue;
+        m.parent?.remove(m);
+        m.geometry.dispose();
+        m.material.dispose();
+        this.liquidMeshes.delete(k);
+      }
+    }
+    if (Array.isArray(msg.portals)) {
+      const seen = new Set();
+      for (const p of msg.portals) {
+        seen.add(p.id);
+        let e = this.portalMeshes.get(p.id);
+        if (!e) {
+          const group = new THREE.Group();
+          const color = p.linked ? 0xb06bff : 0x8b95a8;
+          const ring = new THREE.Mesh(
+            new THREE.TorusGeometry(1.15, 0.12, 8, 28),
+            new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 })
+          );
+          ring.position.y = 1.5;
+          const inner = new THREE.Mesh(
+            new THREE.CircleGeometry(1.02, 24),
+            new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false })
+          );
+          inner.position.y = 1.5;
+          group.add(ring, inner);
+          group.position.set(p.x, 0, p.z);
+          this.scene.add(group);
+          e = { group, ring, inner, linked: false };
+          this.portalMeshes.set(p.id, e);
+        }
+        if (e.linked !== p.linked) {
+          e.linked = p.linked;
+          const color = p.linked ? 0xb06bff : 0x8b95a8;
+          e.ring.material.color.setHex(color);
+          e.inner.material.color.setHex(color);
+        }
+      }
+      for (const [id, e] of this.portalMeshes) {
+        if (seen.has(id)) continue;
+        e.group.parent?.remove(e.group);
+        e.group.traverse((o) => { o.geometry?.dispose?.(); o.material?.dispose?.(); });
+        this.portalMeshes.delete(id);
+      }
+    }
+  }
+
+  liquidAt(x, z) {
+    const i = Math.round(x / 5);
+    const j = Math.round(z / 5);
+    return this.liquidMeshes.get(i + ',' + j)?.userData?.liquid || null;
+  }
+
   // Yoldas/cin gorunumu (yerel oyuncu dahil)
   syncCompanion(id, data, dt) {
     if (!data) {
@@ -2118,7 +2600,8 @@ function assignCubeType(rnd) {
       return;
     }
     let c = this.companions.get(id);
-    const modelName = data.model && COMPANION_MODELS.has(data.model) ? data.model : '';
+    // Bilinen model yoksa etiketten prosedürel model kurulur (her metin gerçek olur).
+    const modelName = data.model && COMPANION_MODELS.has(data.model) ? data.model : (data.label || '');
     if (c && c.modelName !== modelName) {
       this.scene.remove(c.mesh);
       disposeModel(c.mesh);
@@ -2126,10 +2609,19 @@ function assignCubeType(rnd) {
       c = null;
     }
     if (!c) {
-      c = makeCompanion(data.color, data.glow, modelName);
+      c = makeCompanion(data.color, data.glow, modelName, data.label);
       c.modelName = modelName;
       this.scene.add(c.mesh);
       this.companions.set(id, c);
+    }
+    // Sürü LOD'u (özellik 4): 90 m ötesi çizilmez, 24 m ötesi 8 Hz güncellenir.
+    const dist = Math.hypot(data.x - this.local.pos.x, data.z - this.local.pos.z);
+    if (dist > 90) { c.mesh.visible = false; return; }
+    c.mesh.visible = true;
+    if (dist > 24) {
+      c.lodAcc = (c.lodAcc || 0) + dt;
+      if (c.lodAcc < 0.12) return;
+      c.lodAcc = 0;
     }
     // Yerdeki yoldaşlar oyuncunun ayağının hizasında durur; havadakiler süzülür.
     const bob = c.grounded ? Math.sin(performance.now() * 0.004 + c.phase) * 0.045 : 0;
@@ -2186,6 +2678,8 @@ function assignCubeType(rnd) {
   // Ates aninda karakterin kolu/tepmesi icin kisa darbe
   firePulse() {
     this.fireTimer = 0.22;
+    this.cameraKick = 1;
+    this.shake = Math.max(this.shake, 0.035);
     this.me?.flash?.();
   }
 
@@ -2274,7 +2768,7 @@ function assignCubeType(rnd) {
   // Ölen oyuncunun çantasından yere dökülen küpler
   addCubes(list) {
     if (!Array.isArray(list) || !this.mapGroup) return;
-    const geo = new THREE.BoxGeometry(0.22, 0.22, 0.22);
+    const geo = new THREE.BoxGeometry(0.15, 0.15, 0.15);
     for (const c of list) {
       if (!c || this.cubeMeshes.has(c.id)) continue;
       const mesh = new THREE.Mesh(
@@ -2341,11 +2835,14 @@ function assignCubeType(rnd) {
   }
 }
 
-function makeCompanion(color = 0xffb347, glow = 0xff6a00, modelName = '') {
+function makeCompanion(color = 0xffb347, glow = 0xff6a00, modelName = '', label = '') {
   const mesh = new THREE.Group();
   if (modelName) {
+    const known = COMPANION_MODELS.has(modelName);
     const scale = COMPANION_SCALE[modelName] || 0.55;
-    const body = buildVoxelModel(modelName, { glow, scale, center: true });
+    const body = known
+      ? buildVoxelModel(modelName, { glow, scale, center: true })
+      : buildProceduralModel(label || modelName, { glow, scale: 0.5, center: true, palette: [color, glow] });
     body.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(body);
     const height = Math.max(0.1, box.max.y - box.min.y);

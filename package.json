@@ -1,22 +1,66 @@
 {
   "name": "cubewar",
-  "version": "1.7.0",
+  "version": "1.9.4",
   "private": true,
   "type": "module",
   "description": "CubeWar - topla, yaz, dönüştür. Fizik tabanlı arena savaşı.",
   "scripts": {
     "start": "node server/index.js",
     "dev": "node server/index.js",
-    "test": "node --test test/cubemind.test.mjs",
+    "test": "node --test test/cubemind.test.mjs test/combat.test.mjs test/worldsim.test.mjs test/aim.test.mjs test/maps.test.mjs test/motion.test.mjs",
     "smoke": "node test/smoke.mjs",
-    "test:smoke": "node test/smoke.mjs"
+    "test:smoke": "node test/smoke.mjs",
+    "test:v21smoke": "node test/v21.smoke.mjs",
+    "prepare:native": "node scripts/build-native.mjs",
+    "android:sync": "npm run prepare:native && npx cap sync android",
+    "android:open": "npx cap open android",
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug",
+    "android:release": "npm run android:sync && cd android && ./gradlew bundleRelease",
+    "win": "npm run prepare:native && electron-builder --win",
+    "win:zip": "npm run prepare:native && electron-builder --win zip --x64"
+  },
+  "main": "electron/main.cjs",
+  "build": {
+    "appId": "com.cubewar.game",
+    "productName": "CubeWar",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/**",
+      "dist-native/**"
+    ],
+    "extraResources": [
+      {
+        "from": "dist-native",
+        "to": "dist-native"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
   },
   "dependencies": {
     "express": "^4.21.2",
     "three": "^0.170.0",
-    "ws": "^8.18.0"
+    "ws": "^8.23.0"
   },
   "engines": {
     "node": ">=20"
+  },
+  "devDependencies": {
+    "@capacitor-community/admob": "^8.5.1",
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
   }
 }

@@ -1,0 +1,31 @@
+{
+  "name": "CubeWar — Kaz · Yaz · Dönüştür",
+  "short_name": "CubeWar",
+  "description": "Küp tabanlı mobil savaş oyunu: zemini kaz, ne yazarsan küplerden üret, arenada savaş.",
+  "lang": "tr",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b0f1c",
+  "theme_color": "#0b0f1c",
+  "categories": ["games", "action"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    { "name": "Hızlı savaş", "url": "/?quick=1" }
+  ]
+}

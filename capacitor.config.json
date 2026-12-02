@@ -1,0 +1,12 @@
+{
+  "appId": "com.cubewar.game",
+  "appName": "CubeWar",
+  "webDir": "dist-native",
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#060a16"
+  },
+  "ios": {
+    "contentInset": "never"
+  }
+}

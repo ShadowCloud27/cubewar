@@ -1,5 +1,25 @@
 # CUBEWAR — PROGRESS
 
+## V2.3 — harita okunurluğu + karakter hissiyatı (2026-11-27)
+
+| İş | Durum | Kanıt |
+|---|---|---|
+| Güvenli doğma noktaları | **Tamam** | `server/maps.js`: harita başına 8 deterministik pad, engelden ≥0.8 m, aralarında ≥10 m; `buildSpawns`/`spawnPoint` |
+| Adil yeniden doğma | **Tamam** | `respawnPoint` canlı rakiplerden en uzak pad'i seçer; `server/index.js` ölüm sonrası kullanır |
+| Görünür doğma pad'i | **Tamam** | `world.buildMap`: halka + dolgu + merkeze bakan ok; istemciye `map.spawns` gider |
+| Mini harita | **Tamam** | Alçak siperler mavi, yüksek platformlar sarı, doğmalar beyaz halka; başlık harita adı |
+| Harita görünürlüğü | **Tamam** | Fog `0.012 → 0.0088`, hemi `1.25 → 1.45`, güneş `2.0 → 2.3`, grid/kenar kontrastı arttı |
+| Karakter yönelimi | **Tamam** | `public/js/motion.js`: dururken kameraya, koşarken harekete, nişanda hedefe dönüş |
+| Ağırlık hissi | **Tamam** | Yan koşuda gövde yatışı, dönüşte ters yatış, kafa hedefe bakışı, ateş tepmesi + kamera kick'i |
+| Toz/dust | **Tamam** | Yön `sin/cos` düzeltildi; ayak arkasına, hız eşiği 3.6, en fazla 4 parçacık |
+| PWA önbelleği | **Tamam** | `sw.js` `v2-3`, `motion.js` kabuğa eklendi |
+
+**Doğrulama:** `npm test` **84/84** (yeni `maps.test.mjs` 7 + `motion.test.mjs` 8);
+`node test/smoke.mjs` **53/53**; `node test/v22.smoke.mjs` **12/12**; tüm istemci JS,
+`server/index.js`, `server/maps.js` `node --check` temiz. Cloud tarayıcıda NEON ARENA:
+8 pad, pad halkası görünür, mini haritada 39 engel + 8 doğma, başlık `NEON ARENA`,
+konsol hatası yok. Gerçek telefonda FPS/ısı ölçülmedi.
+
 ## Süre durumu
 
 - Kullanıcı bu oturumda somut bir süre vermedi (`[BURAYA YAZ]` boş kaldı).
@@ -167,3 +187,73 @@ Render erişimi yok. Elle yayın adımları `HANDOFF.md` sonunda.
 - Görsel kalite (dokuların/animasyonların nasıl göründüğü) ekran görüntüsüyle
   incelenmedi; yalnız nesnelerin oluştuğu ve çalıştığı doğrulandı.
 - Gerçek telefonda dokunmatik his ve FPS ölçülmedi.
+
+---
+
+# V2 · 30 EK KALİTELİ ÖZELLİK — DURUM (v2.1, 2026-11-27)
+
+30 özelliğin orijinal numaralı listesi kayboldu. Aşağıdaki tablo **yalnızca
+gerçekten yazılan ve test edilen** işi gösterir; uydurma eşleme yapılmadı.
+
+## Kullanıcının öncelik sırası (3, 4, 1, 2, 17, 21, 26, 30)
+
+| # | Özellik | Durum | Kanıt |
+|---|---|---|---|
+| 3 | Hasar: direnç, kritik, sayılar | **Tamam** | `server/combat.js`; `test/combat.test.mjs` 11 test; element renkli hasar sayısı |
+| 4 | Sürü komutları (pet tekerleği) | **Tamam** | 5 komut + çember/hat, uzun basış tekerleği; LOD: 90 m gizle, 24 m ötesi 8 Hz |
+| 1 | Modüler silah (ek parçalar) | **Tamam** | 6 parça / 5 soket, `attach`/`detach`, panel; smoke testi |
+| 2 | Blok, savuşturma, kombo | **Tamam** | 200 ms parry, stamina, 3'lü kombo + ağır vuruş; smoke testi |
+| 17 | CubeMind NPC'leri | **Tamam** | 3 NPC (Nova tüccar, Orin görev, Mira bilge); konuşma, ticaret, görev; `test/v21.test.mjs` + `test/v21.smoke.mjs` |
+| 21 | Yapay zeka yönetmen | **Tamam** | 4 dalga (0/25/50/75), dalga küp verimi, destek paketi, nefes paketi, duyuru; host `setFeature` ile kapatır |
+| 26 | PWA / çevrimdışı | **Tamam** | `manifest.json`, `sw.js` v2-2, çevrimdışı kabuk, güncelleme, bildirim izni + tıklama, 22:00–08:00 sessiz saat |
+| 30 | Çocuk güvenliği / gizlilik | **Tamam (mağaza kontrol listesi hariç)** | 13+ yaş kapısı, `privacy.html`, sohbet maskesi, AI istek süzgeci, oyun süresi hatırlatıcı, ebeveyn modu, sessiz saat |
+| 5 | Nişan yardımı + kontrol profilleri | **Yarım** | 3 profil (Başlangıç/Pro/Tek el), yumuşak hedef çekimi, otomatik zıplama, hassasiyet ölçekleme; hız eğrisi fonksiyonu test edildi ama `setLook`'a bağlanmadı, test sahnesi yok |
+| 6 | Zamanı geri sarma | **Tamam (basit efekt)** | 5 sn / 4 Hz tampon, tur başına 1 hak, 30 sn bekleme, ölüm sonrası can+konum+küp geri gelir; sunucu doğrular |
+| 7 | Su ve lav akışı | **Yarım** | Kaynak, 0–8 seviye yayılma, kazınca dolma, su/lav→taş, su %45 / lav %65 yavaşlatma, lav hasarı, 4 Hz senkron; gerçek yüzme animasyonu yok |
+| 8 | Ateş yayılımı | **Yarım** | Yanıcılık, hücresel yayılma, 900 ms hasar, yağmurla sönme, ateş elementli mermi tutuşturma, 3B alev; duman/ışık ve bot paniği yok |
+| 9 | Ayak izi | **Yarım** | Kar/çöl/çamur rengi, 8 sn ömür, 60 iz sınırı, düşük kalitede kapalı; tank/patlama kalıntısı yok |
+| 10 | Vahşi yaşam + evcilleştirme | **Yarım** | Geyik/kurt/domuz otlama-kaçma-saldırma, 5 m'den 3 küple yem, güven barı, evcil takip; çiftlik/üretim yok |
+| 11 | Portallar | **Yarım** | 25 küpe portal, 2 portal çifti, bağlantı ve karşıya ışınlanma, 4 Hz yayın; boyut kuralları (düşük yerçekimi/ters dünya) yok |
+| 12 | Hazine + dedektör | **Yarım** | Tohumlu 4 sandık, 40 m dedektör mesafe/açı, kazıyla açma, 35–80 küp ödül, tek açılış; kazı mini oyunu yok |
+
+## Ek olarak teslim edilenler
+
+- **Zemin küpü:** karo istemcide 3×3 alt küpe (`SUB=3`, ≈1.67 m); sunucu
+  sözleşmesi `tile:5`, `layers:3` korundu. Kazı kazancı `[20,14,9]` → tek
+  kazışta 9–20 küp.
+- **Küp örme düzeltmesi:** `place` artık `Math.round(x / GROUND.tile)` ile karo
+  buluyor; `placeCube` eski adı da kabul ediliyor; kazılan katman 1 küple geri
+  örülüyor, dolu karo reddediliyor.
+- **Minimap**, görev paneli, tur sonu istatistik satırı (kazılan küp, isabet,
+  görev), ses mikseri (müzik/SFX ayrı), NPC yakınlık ipucu ve F/R/M kısayolları.
+- Tüm yeni özellikler ayarlardan kapatılabilir; düşük kalite profilinde otomatik
+  kapalı.
+
+## Uygulanmayanlar
+
+Bu turda 5–12 kapsamı alındı. Henüz başlanmayanlar: **13–16** (devre, parkur,
+kooperatif bulmaca, zanaat), **18–20** (sesle üret zaten v1'de var; fotoğraftan
+model ve koç yok), **22–25** (klan, lig, takas, klip), **27–29** (hesap/bulut,
+mod API, canlı etkinlik). Bunlar "tamam" sayılmadı.
+
+> Not: 18 sesle üret (`micBtn`, `startVoice`, tr-TR) v1'den beri çalışıyor;
+onay satırı ve gürültü iptali yok.
+
+## Doğrulama (2026-11-27, gerçek çıktı)
+
+- `npm test` → **69/69** (16 CubeMind + 11 savaş + 18 V2.1 + 18 worldsim + 6 aim).
+- `node test/smoke.mjs` (sunucu açık) → **53/53**.
+- `node test/v21.smoke.mjs` (sunucu açık) → **15/15**: NPC diyaloğu, 5 ticaret
+  fiyatı, tamir alımı, görev kabul/tamamlama/ödül (+30), küp örme (2→3 katman),
+  dolu karo reddi, yönetmen dalgası ve kapatma, gizlilik sayfası 200.
+- `node test/v22.smoke.mjs` (sunucu açık) → **12/12**: 5 hayvan, tür çeşitliliği,
+  dedektör, 3 yemle evcilleştirme, 2 portal + bağlantı, portaldan geçiş (spawn),
+  geri sarma. Portal için 72 küp kazıldı.
+- V2.2 tarayıcı görsel kontrolü yapılmadı; yalnız JS sözdizimi ve canlı WS
+doğrulandı.
+- Tüm istemci JS + `server/index.js` + `sw.js` → `node --check` SYNTAX_OK.
+- Cloud tarayıcı: yaş kapısı → oda → maç; `phase: playing`, 3 NPC, minimap/görev/
+  NPC panelleri DOM'da; F ile Nova paneli açıldı (5 ticaret), Orin'den görev
+  kabul edildi (`Zemin ustası 0/25`), görev paneli göründü. Konsolda uygulama
+  hatası yok; yalnız önizleme tünelinin `manifest.json` 403'ü (sunucudan 200).
+- Gerçek telefonda FPS/ısı ölçülmedi.

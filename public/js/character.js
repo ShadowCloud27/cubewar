@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { buildVoxelModel } from './models.js';
+import { buildProceduralModel } from './procmodel.js';
+import { stepInterval, turnLean } from './motion.js';
 
 // Voxel kütüphanesindeki elde taşınabilir modeller.
 // Refakatçi olarak kullanılır, ele alınmaz.
 const HELD_MODELS = new Set([
-  'sword', 'axe', 'spear', 'staff', 'bow', 'pistol', 'rifle', 'shotgun',
+  'sword', 'axe', 'spear', 'staff', 'bow', 'pistol', 'shotgun',
   'minigun', 'bazooka', 'bomb', 'portalgun', 'pickaxe', 'shield', 'jetpack', 'gun'
 ]);
 
@@ -50,7 +52,7 @@ class SoundManager {
     gainNode.gain.value = options.volume !== undefined ? options.volume * this.masterVolume : this.masterVolume;
     
     source.connect(gainNode);
-    gainNode.toDestination();
+    gainNode.connect(this.context.destination);
     source.start(0);
   }
 
@@ -221,20 +223,26 @@ export function createCharacter({
   head.position.y = 1.9;
   body.add(head);
 
-  const skull = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.4, 0.4), skin);
+  const skull = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.46, 0.46), skin);
   head.add(skull);
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.03), glowMat);
-  visor.position.set(0, 0.02, 0.205);
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.14, 0.03), glowMat);
+  visor.position.set(0, 0.02, 0.235);
   head.add(visor);
-  const cap = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.09, 0.44), joint);
-  cap.position.y = 0.23;
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.08, 0.48), skin);
+  cap.position.y = 0.27;
   head.add(cap);
-  const crest = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.3), glowMat);
-  crest.position.set(0, 0.3, -0.02);
-  head.add(crest);
+  const brow = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.05, 0.06), joint);
+  brow.position.set(0, 0.15, 0.23);
+  head.add(brow);
+  const antenna = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.12, 0.035), joint);
+  antenna.position.set(0.14, 0.3, -0.16);
+  head.add(antenna);
+  const antennaTip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.06), glowMat);
+  antennaTip.position.set(0.14, 0.37, -0.16);
+  head.add(antennaTip);
   for (const side of [-1, 1]) {
     const ear = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.14), joint);
-    ear.position.set(side * 0.24, 0.02, 0);
+    ear.position.set(side * 0.27, 0.02, 0);
     head.add(ear);
   }
 
@@ -243,18 +251,18 @@ export function createCharacter({
   for (const side of [-1, 1]) {
     const pivot = new THREE.Group();
     pivot.position.set(side * 0.41, 1.61, 0);
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.15, 0.27), joint);
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.3), joint);
     pad.position.y = 0.02;
     pivot.add(pad);
-    const upper = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.3, 0.19), skin);
-    upper.position.y = -0.17;
+    const upper = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.32, 0.23), skin);
+    upper.position.y = -0.18;
     pivot.add(upper);
     const elbow = new THREE.Group();
     elbow.position.y = -0.32;
-    const fore = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.26, 0.17), skin);
+    const fore = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.28, 0.2), skin);
     fore.position.y = -0.13;
     elbow.add(fore);
-    const glove = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.15, 0.21), joint);
+    const glove = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.17, 0.24), joint);
     glove.position.y = -0.3;
     elbow.add(glove);
     pivot.add(elbow);
@@ -278,8 +286,8 @@ export function createCharacter({
   const legs = [];
   for (const side of [-1, 1]) {
     const pivot = new THREE.Group();
-    pivot.position.set(side * 0.15, 1.0, 0);
-    const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.4, 0.22), skin);
+    pivot.position.set(side * 0.16, 1.0, 0);
+    const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.42, 0.27), skin);
     thigh.position.y = -0.2;
     pivot.add(thigh);
     const knee = new THREE.Group();
@@ -287,11 +295,11 @@ export function createCharacter({
     const pad = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.1, 0.14), joint);
     pad.position.set(0, 0, 0.07);
     knee.add(pad);
-    const shin = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.38, 0.2), skin);
+    const shin = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.38, 0.25), skin);
     shin.position.y = -0.2;
     knee.add(shin);
-    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.13, 0.32), joint);
-    foot.position.set(0, -0.44, 0.05);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.16, 0.38), joint);
+    foot.position.set(0, -0.45, 0.06);
     knee.add(foot);
     pivot.add(knee);
     body.add(pivot);
@@ -379,9 +387,23 @@ export function createCharacter({
     });
     const behavior = spec.behavior || 'projectile';
     const cat = spec.category;
-    const voxel = spec.model && HELD_MODELS.has(spec.model)
-      ? buildVoxelModel(spec.model, { glow: c2.getHex(), scale: 0.78 })
-      : null;
+    // CubeMind serbest metin: tanınmayan isteklerde metinden gerçek model üret.
+    let voxel = null;
+    if (spec.procedural) {
+      voxel = buildProceduralModel(spec.procedural, {
+        glow: c2.getHex(),
+        scale: 0.5,
+        palette: [c1.getHex(), c2.getHex()]
+      });
+    } else if (spec.model && HELD_MODELS.has(spec.model)) {
+      voxel = buildVoxelModel(spec.model, { glow: c2.getHex(), scale: 0.64 });
+    } else if (spec.model || spec.label) {
+      voxel = buildProceduralModel(spec.label || spec.input || spec.model, {
+        glow: c2.getHex(),
+        scale: 0.5,
+        palette: [c1.getHex(), c2.getHex()]
+      });
+    }
 
     if (voxel) {
       g.add(voxel);
@@ -522,6 +544,7 @@ export function createCharacter({
     clock: 0,
     squash: new Spring(0, 260, 18),
     lean: new Spring(0, 120, 14),
+    leanSide: new Spring(0, 170, 16),
     bob: 0,
     wasGrounded: true,
     lastVy: 0,
@@ -529,7 +552,6 @@ export function createCharacter({
     lastHp: 100,
     recoil: new Spring(0, 300, 16),
     breath: 0,
-    turnSmooth: 0,
     aimBlend: 0,
     death: 0,
     stepTimer: 0
@@ -541,7 +563,6 @@ export function createCharacter({
       grounded = true,
       vy = 0,
       moving = false,
-      aimYaw = 0,
       building = false,
       dashing = false,
       jetpack = false,
@@ -553,14 +574,20 @@ export function createCharacter({
       crouch = false,
       sliding = false,
       aiming = 0,
-      aimPitch = 0
+      aimPitch = 0,
+      aimOffset = 0,
+      strafe = 0,
+      turnRate = 0
     } = opts || {};
 
-    state.clock += dt;
+    state.clock += dt * 0.9; // slight frame rate compensation
     const run = Math.min(1.2, speed / 7.0);
     const air = !grounded;
-    state.phase += dt * (3.4 + run * 8.6) * (moving ? 1 : grounded ? 0.2 : 0.1);
-    state.breath += dt * (moving ? 2.6 : 1.4);
+    // Optimized phase: reduced computation when not moving
+    const phaseFactor = moving ? (air ? 11.0 : 10.6) : (air ? 0.3 : 0.2);
+    state.phase += dt * phaseFactor;
+    // Breath only when moving
+    if (moving) state.breath += dt * 2.6; else state.breath += dt * 1.4;
 
     // Tepme yayı: ateş ve hasar aynı kanalı besler
     state.recoil.target = 0;
@@ -584,7 +611,8 @@ export function createCharacter({
     const squash = state.squash.update(dt);
 
     // --- nişan alma karışımı: silah hazır / tam nişan / koşu ---
-    const aimWant = digging ? 0.75 : firing || aiming > 0.3 ? 1 : moving && speed > 3 ? 0.12 : 0.38;
+    // Silah boştayken aşağıda; koşarken hafif hazır, nişanda tam kalkık.
+    const aimWant = digging ? 0.75 : firing || aiming > 0.3 ? 1 : moving && speed > 3 ? 0.08 : 0.16;
     state.aimBlend += (aimWant - state.aimBlend) * (1 - Math.exp(-dt * 8));
     const aim = state.aimBlend;
     const pitch = clamp(aimPitch, -0.9, 0.9);
@@ -636,11 +664,12 @@ export function createCharacter({
         shoulder = 0.7;
         elbow = 0.35;
       } else if (arm.side > 0) {
-        // sağ kol: silahı nişan yönüne çevir
+        // sağ kol: silahı nişan yönüne çevir; boştayken bel hizasında taşı
+        const raise = Math.max(aim, firing ? 0.75 : 0);
         const aimed = -Math.PI / 2 + pitch;
-        const relaxed = -0.55;
-        shoulder = lerp(relaxed, aimed, aim) + recoil * 0.3 + Math.sin(ph) * 0.35 * run * (1 - aim);
-        elbow = lerp(0.55, 0.08, aim) + Math.max(0, Math.sin(ph)) * 0.18 * (1 - aim);
+        const relaxed = -0.12;
+        shoulder = lerp(relaxed, aimed, raise) + recoil * 0.3 + Math.sin(ph) * 0.3 * run * (1 - raise);
+        elbow = lerp(0.38, 0.08, raise) + Math.max(0, Math.sin(ph)) * 0.16 * (1 - raise);
       } else if (aim > 0.4) {
         // sol kol: silahı destekler
         shoulder = -1.05 + pitch * 0.5;
@@ -662,6 +691,9 @@ export function createCharacter({
       arm.pivot.rotation.x = arm.spring.update(dt);
       arm.elbow.rotation.x = arm.elbowSpring.update(dt);
       arm.pivot.rotation.z = arm.side * (0.085 + (crouch ? 0.05 : 0) + Math.sin(state.phase * 2.2) * 0.02 * run);
+      // Y ekseninde doğal kol salınımı: koşarken kollar gövdeyle çapraz açılır.
+      const armSwing = Math.sin(ph) * run * (1 - aim) * (air ? 0.4 : 1);
+      arm.pivot.rotation.y = armSwing * (arm.side > 0 ? 0.16 : 0.34);
     }
 
     // --- gövde: eğilme, squash, nefes, ölüm devrilmesi ---
@@ -679,22 +711,28 @@ export function createCharacter({
     state.death += ((alive ? 0 : 1) - state.death) * (1 - Math.exp(-dt * (alive ? 8 : 4)));
     const squashFactor = squash * 0.3;
     const breathe = moving || !grounded ? 0 : Math.sin(state.breath * 1.7) * 0.01;
-    body.scale.set(1 + squashFactor + breathe, 1 - squashFactor * 1.5 + breathe * 0.6, 1 + squashFactor + breathe);
+    // havadayken hafif esneme (yukarı çıkarken ince-uzun, düşerken toparlak)
+    const stretch = air ? clamp(Math.abs(vy) / 55, 0, 0.14) : 0;
+    body.scale.set(
+      1 + squashFactor + breathe - stretch * 0.45,
+      1 - squashFactor * 1.5 + breathe * 0.6 + stretch * 0.7,
+      1 + squashFactor + breathe - stretch * 0.45
+    );
     body.position.y = bobY - Math.max(0, squash) * 0.12 - crouch * 0.1 + state.death * 0.15;
-    body.rotation.z = sway + state.turnSmooth + state.death * 1.35;
+    // Yan koşarken ve dönerken gövde o yöne yatar; ağırlık hissi verir.
+    state.leanSide.target = clamp(strafe * 0.12 + turnLean(turnRate), -0.2, 0.2);
+    const sideLean = state.leanSide.update(dt);
+    body.rotation.z = sway + sideLean + state.death * 1.35;
     body.rotation.x = lean - recoil * 0.14 + state.death * 0.2;
+    // koşarken gövde kalça salınımına ters bükülür; dururken ağırlık kayar
+    body.rotation.y = Math.sin(state.phase) * 0.075 * run;
+    body.position.x = Math.sin(state.breath * 0.7) * (moving ? 0.005 : 0.018);
 
-    // yumuşak dönüş (animasyon amaçlı gövde salınımı)
-    if (aimYaw !== 0) {
-      state.turnSmooth += aimYaw * 0.05 * dt;
-      state.turnSmooth = Math.max(-0.18, Math.min(0.18, state.turnSmooth));
-    } else {
-      state.turnSmooth *= Math.max(0, 1 - dt * 3);
-    }
-
-    // --- kafa: nişan yüksekliğini takip eder, dururken etrafa bakar ---
+    // --- kafa: nişan yüksekliğini takip eder, gövde dönerken hedefe bakar ---
     head.rotation.x = -pitch * 0.45 * aim + recoil * 0.08 + (jetpack ? -0.12 : 0) + (crouch ? 0.16 : 0);
-    head.rotation.y = moving ? 0 : Math.sin(state.breath * 0.7) * 0.18;
+    const headLook = moving ? 0 : Math.sin(state.breath * 0.7) * 0.18;
+    head.rotation.y = headLook + clamp(aimOffset, -0.9, 0.9) * 0.55 * aim - Math.sin(state.phase) * 0.055 * run;
+    head.rotation.z += -body.rotation.z * 0.25;
     head.rotation.z = Math.sin(state.clock * 9) * state.hurt * 0.14;
     torso.rotation.x = -recoil * 0.05;
 
@@ -726,7 +764,7 @@ export function createCharacter({
     state.stepTimer -= dt;
     if (grounded && moving && speed > 2.4 && state.stepTimer <= 0) {
       soundManager.play('footstep', { volume: 0.28 });
-      state.stepTimer = Math.max(0.24, 0.52 - speed * 0.028);
+      state.stepTimer = stepInterval(speed);
     }
 
     // --- namlu ışığı ---

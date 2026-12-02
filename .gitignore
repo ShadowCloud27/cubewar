@@ -3,6 +3,15 @@ server.log
 *.log
 .DS_Store
 
+# Native kabuk çıktıları (yeniden üretilebilir)
+dist-native/
+release/
+.toolchain/
+android/local.properties
+android/.gradle/
+android/app/build/
+android/build/
+
 # Gizli bilgiler asla depoya girmez
 .env
 .env.*
@@ -27,3 +36,7 @@ artifacts/
 *.png
 !public/**/*.png
 cubewar-single.html
+
+# İmza anahtarı ve parolası depoya girmez
+android/keystore/
+android/keystore.properties

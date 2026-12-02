@@ -1,5 +1,7 @@
 import { World } from './world.js';
 import { Net } from './net.js';
+import { AIM_PROFILES, aimAssistDir, profileFor } from './aim.js';
+import { initAds, maybeShowInterstitial, showRewarded, isNativeApp } from './ads.js';
 
 // ---------------------------------------------------------------- temel yardımcılar
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -19,6 +21,15 @@ const MODE_NAMES = {
   battleroyale: 'BATTLE ROYALE'
 };
 
+// Sürü komutu etiketleri (TR) — dil dosyası yerine tek yerde tutulur.
+const PET_LABELS = {
+  follow: 'Takip et',
+  stay: 'Bekle',
+  attack: 'Saldır',
+  guard: 'Burayı koru',
+  retreat: 'Geri çekil'
+};
+
 const DEFAULT_SETTINGS = {
   quality: 'medium',
   colorblind: false,
@@ -26,7 +37,20 @@ const DEFAULT_SETTINGS = {
   haptics: true,
   btnSize: 100,
   btnAlpha: 100,
-  hand: 'right'
+  hand: 'right',
+  // savaş / dünya anahtarları
+  dmgNumbers: true,
+  director: true,
+  minimap: true,
+  mix: 80,
+  notify: false,
+  liquids: false,
+  portals: false,
+  aimAssist: true,
+  aimProfile: 'starter',
+  // güvenlik / ebeveyn
+  playtime: true,
+  parentMode: false
 };
 
 function loadSettings() {
@@ -65,8 +89,147 @@ const app = {
   ping: 0,
   lastPingAt: 0,
   hudSig: '',
-  craftTimer: 0
+  craftTimer: 0,
+  parts: {},
+  sockets: [],
+  playtimeStart: Date.now(),
+  playtimeWarned: false,
+  speedUntil: 0,
+  magnetUntil: 0,
+  minimapAt: 0,
+  platform: null
 };
+
+// ---------------------------------------------------------------- cihaz türü seçimi (PC ya da Mobil)
+// Oyunun ilk başında zorunlu seçim; localStorage'dan kaydedilir.
+// Seçim hem ilk açılışta hem Ayarlar ekranından değiştirilebilir.
+function setPlatform(platform) {
+  app.platform = platform === 'mobile' ? 'mobile' : 'pc';
+  localStorage.setItem('cw.platform', app.platform);
+  applyPlatformSettings();
+}
+
+function initPlatformSelection() {
+  // Önceki seçimi kontrol et — kaydedilmişse tekrar sorma, doğrudan menüye geç.
+  const savedPlatform = localStorage.getItem('cw.platform');
+  if (savedPlatform === 'pc' || savedPlatform === 'mobile') {
+    app.platform = savedPlatform;
+    applyPlatformSettings();
+    showScreen('menu');
+    return;
+  }
+
+  // Zorunlu seçim ekranı
+  showScreen('platformSelect');
+
+  $('#platformSelect')?.querySelectorAll('[data-platform]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setPlatform(btn.dataset.platform);
+      showScreen('menu');
+    });
+  });
+}
+
+// ---------------------------------------------------------------- açılış: yükleniyor ekranı
+// Fotoğraf + logo + "oyun yükleniyor" + yanıp sönen "ekrana bas" ipucu.
+// Yükleme bitince (ya da erken dokunulduysa bitmesi beklenerek) tek dokunuş menüye geçer.
+function bootSplash() {
+  const splash = $('#splash');
+  if (!splash) {
+    initPlatformSelection();
+    return;
+  }
+
+  const bar = splash.querySelector('.splash-bar i');
+  let pct = 0;
+  let finished = false;
+  let tapped = false;
+
+  const setPct = (v) => {
+    pct = Math.max(pct, Math.min(100, v));
+    if (bar) bar.style.width = pct.toFixed(1) + '%';
+  };
+
+  const leaveSplash = () => {
+    if (!splash.isConnected || splash.classList.contains('leaving')) return;
+    splash.classList.add('leaving');
+    sfx.ui();
+    setTimeout(() => {
+      splash.classList.add('hidden');
+      splash.classList.remove('leaving', 'ready');
+      initPlatformSelection();
+    }, 470);
+  };
+
+  const markReady = () => {
+    if (finished) return;
+    finished = true;
+    setPct(100);
+    splash.classList.add('ready');
+    if (tapped) setTimeout(leaveSplash, 140);
+  };
+
+  // bar: hızlı başlayıp yavaşlayan 1.5 sn'lik dolum
+  const t0 = performance.now();
+  const step = (now) => {
+    const t = Math.min(1, (now - t0) / 1500);
+    setPct(94 * (1 - Math.pow(1 - t, 2.2)));
+    if (t < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+
+  // fotoğraf hazır olunca bitir; ağ yavaşsa en geç 3 sn'de devam et
+  const img = new Image();
+  const photoReady = new Promise((resolve) => {
+    img.onload = img.onerror = () => resolve();
+    img.src = '/img/splash.jpg';
+  });
+  photoReady.then(() => setTimeout(markReady, 1500));
+  setTimeout(markReady, 3000);
+
+  const onTap = (e) => {
+    if (e) {
+      if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+    }
+    if (splash.classList.contains('hidden') || splash.classList.contains('leaving')) return;
+    if (!finished) {
+      // erken basıldı: yükleme bitince hemen geç
+      tapped = true;
+      setPct(100);
+      return;
+    }
+    leaveSplash();
+  };
+
+  splash.tabIndex = 0;
+  splash.addEventListener('pointerdown', onTap);
+  splash.addEventListener('keydown', onTap);
+}
+
+function applyPlatformSettings() {
+  // Telefon seçiliyse: dokunmatik kontroller görünür, PC'de gizlenir.
+  const isMobile = app.platform === 'mobile';
+
+  const stickZone = $('#stick');
+  const knob = $('#knob');
+  const controls = $('.controls');
+  // `.desk-hint` bir class; önceden '#desk-hint' (id) aranıyordu ve hiç bulunmuyordu.
+  const deskHint = $('.desk-hint');
+
+  if (stickZone) stickZone.classList.toggle('hidden', !isMobile);
+  if (knob) knob.classList.toggle('hidden', !isMobile);
+  if (controls) controls.classList.toggle('hidden', !isMobile);
+  if (deskHint) deskHint.classList.toggle('hidden', isMobile);
+
+  // Seçim CSS'te cihaz algılamayı ezsin diye köke yazılır.
+  document.documentElement.dataset.platform = app.platform || 'pc';
+
+  // Ayarlar ekranındaki cihaz segmentini işaretle.
+  for (const b of $$('#deviceSeg button')) {
+    b.classList.toggle('active', b.dataset.device === app.platform);
+  }
+}
 
 const net = new Net();
 let world = null;
@@ -82,6 +245,7 @@ let started = false;
 // ---------------------------------------------------------------- ses (dosya gerektirmez)
 const sfx = {
   ctx: null,
+  volume: 0.8,
   ensure() {
     if (!this.ctx) {
       try {
@@ -103,7 +267,7 @@ const sfx = {
     osc.type = type;
     osc.frequency.setValueAtTime(freq, t0);
     if (endFreq) osc.frequency.exponentialRampToValueAtTime(Math.max(30, endFreq), t0 + dur);
-    gain.gain.setValueAtTime(vol, t0);
+    gain.gain.setValueAtTime(Math.max(0.0001, vol * this.volume), t0);
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     osc.connect(gain).connect(this.ctx.destination);
     osc.start(t0);
@@ -120,7 +284,7 @@ const sfx = {
 
 // ---------------------------------------------------------------- ekran / yükleyici
 function showScreen(name) {
-  for (const id of ['menu', 'settings', 'lobby']) {
+  for (const id of ['splash', 'menu', 'settings', 'lobby', 'platformSelect', 'roomBrowser']) {
     const el = $('#' + id);
     if (el) el.classList.toggle('hidden', id !== name);
   }
@@ -173,7 +337,10 @@ function buildSwatches() {
 function persistColorSelection() {
   localStorage.setItem('cw.color', app.color);
   const avatar = $('#avatarPreview');
-  if (avatar) avatar.style.setProperty('--avatar', app.color);
+  if (avatar) {
+    avatar.style.setProperty('--char', app.color);
+    avatar.style.setProperty('--avatar', app.color);
+  }
 }
 
 // ---------------------------------------------------------------- ayarlar
@@ -200,6 +367,28 @@ function applySettings({ persist = true } = {}) {
   setToggle('#colorblindToggle', s.colorblind);
   setToggle('#motionToggle', s.motion);
   setToggle('#hapticsToggle', s.haptics);
+  // v2 anahtarları: düşük grafikte ağır olanlar otomatik kapanır.
+  if (s.quality === 'low') {
+    s.dmgNumbers = false;
+    s.motion = true;
+    s.aimAssist = false;
+  }
+  setToggle('#featDmgToggle', s.dmgNumbers);
+  setToggle('#featDirectorToggle', s.director);
+  setToggle('#aimToggle', s.aimAssist);
+  const prof = $('#aimProfileSel');
+  if (prof) prof.value = AIM_PROFILES[s.aimProfile] ? s.aimProfile : 'starter';
+  if (world) world.lookScale = profileFor(s.aimProfile).sens;
+  setToggle('#minimapToggle', s.minimap);
+  setToggle('#notifyToggle', s.notify);
+  setToggle('#playtimeToggle', s.playtime);
+  setToggle('#parentToggle', s.parentMode);
+  // Ses mikseri: tüm efektlerin ana ses seviyesi.
+  sfx.volume = Math.max(0, Math.min(1, (Number(s.mix) || 0) / 100));
+  const mix = $('#mixRange');
+  if (mix) mix.value = String(s.mix ?? 80);
+  const mixVal = $('#mixVal');
+  if (mixVal) mixVal.textContent = (s.mix ?? 80) + '%';
   const size = $('#btnSizeRange');
   const alpha = $('#btnAlphaRange');
   if (size) size.value = String(s.btnSize);
@@ -208,15 +397,28 @@ function applySettings({ persist = true } = {}) {
   const av = $('#btnAlphaVal');
   if (sv) sv.textContent = s.btnSize + '%';
   if (av) av.textContent = s.btnAlpha + '%';
+
+  // buton haritası güncelle (reassign)
+  updateButtonMap();
+}
+
+// Host, sunucudaki özellik anahtarını değiştirir (her özellik ayardan kapatılabilir).
+function syncRoomFeature(key, on) {
+  if (!net.isOpen || app.hostId !== app.myId) return;
+  net.send('setFeature', { key, on });
 }
 
 function openSettings(from = app.phase) {
-  app.settingsReturn = from;
+  // Oyun içinden açıldıysa 'playing' değil 'hud' olarak hatırla; aksi halde
+  // kapatınca showScreen('playing') hiçbir ekranı göstermez ve HUD kaybolur.
+  app.settingsReturn = from === 'playing' ? 'hud' : from;
+  app.settingsOpen = true;
   showScreen('settings');
   sfx.ui();
 }
 
 function closeSettings() {
+  app.settingsOpen = false;
   showScreen(app.settingsReturn === 'hud' ? 'hud' : app.settingsReturn || 'menu');
   sfx.ui();
 }
@@ -231,7 +433,7 @@ function renderLobby(room) {
   if (chip) chip.textContent = 'ODA · ' + (room.code || '-----');
 
   const count = $('#playerCount');
-  if (count) count.textContent = `${room.players.length}/8`;
+  if (count) count.textContent = `${room.players.length}/${room.mode?.maxPlayers || 8}`;
 
   const chips = $('#playerChips');
   if (chips) {
@@ -249,12 +451,15 @@ function renderLobby(room) {
   const mapList = $('#mapList');
   if (mapList && Array.isArray(room.maps)) {
     mapList.innerHTML = room.maps
-      .map(
-        (m) => `<button class="map-card${m.id === room.mapId ? ' active' : ''}" data-map="${escapeHtml(m.id)}">
+      .map((m) => {
+        // Kart arka planı: arenanın kendi görüntüsü (public/maps/<id>.jpg).
+        const accent = '#' + ((Number(m.theme?.accent) || 0x35d0ff) >>> 0).toString(16).padStart(6, '0');
+        const img = `/maps/${encodeURIComponent(m.id)}.jpg`;
+        return `<button class="map-card${m.id === room.mapId ? ' active' : ''}" data-map="${escapeHtml(m.id)}" style="--c1:${accent};--map-img:url('${img}')">
           <b>${escapeHtml(m.name)}</b>
           <small>${escapeHtml(m.tag || m.theme || '')} · ${m.radius}m</small>
-        </button>`
-      )
+        </button>`;
+      })
       .join('');
   }
 
@@ -262,7 +467,7 @@ function renderLobby(room) {
   const startBtn = $('#startBtn');
   if (startBtn) {
     startBtn.disabled = !isHost;
-    startBtn.textContent = isHost ? (room.players.length > 1 ? 'SAVAŞI BAŞLAT' : 'BOTSUZ BAŞLAT (tek başına)') : 'HOST BEKLENİYOR';
+    startBtn.textContent = isHost ? (room.players.length > 1 ? 'SAVAŞI BAŞLAT' : 'BOTLARA KARŞI BAŞLAT (tek başına)') : 'HOST BEKLENİYOR';
   }
   const modeId = room.mode?.id || 'classic';
   const modeLabel = MODE_NAMES[modeId] || 'KLASİK';
@@ -310,6 +515,26 @@ function ensureHudExtras() {
     b.id = 'streakBanner';
     b.className = 'streak-banner';
     $('#hud')?.appendChild(b);
+  }
+  if (!$('#minimap')) {
+    const box = document.createElement('div');
+    box.id = 'minimap';
+    box.className = 'minimap';
+    box.innerHTML = '<canvas width="168" height="168"></canvas><b>ARENA</b>';
+    $('#hud')?.appendChild(box);
+  }
+  if (!$('#directorChip')) {
+    const chip = document.createElement('span');
+    chip.id = 'directorChip';
+    chip.className = 'hud-tag director hidden';
+    chip.textContent = 'YÖNETMEN';
+    $('.hud-tags')?.appendChild(chip);
+  }
+  if (!$('#buffChips')) {
+    const box = document.createElement('div');
+    box.id = 'buffChips';
+    box.className = 'buff-chips';
+    $('#hud')?.appendChild(box);
   }
 }
 
@@ -441,6 +666,7 @@ function renderCraftResult(res) {
     if (res.reason === 'dead') why = 'Ölüyken üretemezsin. Doğmanı bekle.';
     if (res.reason === 'full') why = 'Envanter dolu (4/4). Bir slotu kullan ya da maçı bekle.';
     if (res.reason === 'busy') why = 'Zaten bir şey inşa ediyorsun. Bitmesini bekle.';
+    if (res.reason === 'unsafe') why = escapeHtml(res.message || 'Bu istek güvenlik süzgecine takıldı. Başka bir şey yazabilirsin.');
     card.innerHTML = `${close}<h4>ÜRETİM</h4><p class="build-note">${why}</p>`;
   } else {
     const spec = res.spec || {};
@@ -453,6 +679,7 @@ function renderCraftResult(res) {
         <span>${escapeHtml(spec.category || '')}</span>
         <span>${escapeHtml(spec.behavior || '')}</span>
         <span>${spec.cost ?? res.cost ?? '?'} küp</span>
+        ${spec.procedural ? '<span>✨ CubeMind özgün model</span>' : ''}
       </div>
       <div class="build-bar"><i style="width:${pct}%"></i></div>
       <p class="build-note">${
@@ -471,7 +698,7 @@ function renderCraftResult(res) {
 }
 
 // ---------------------------------------------------------------- giriş / çıkış
-async function joinGame(code) {
+async function joinGame(code, opts = {}) {
   const nameEl = $('#nameInput');
   const name = ((nameEl && nameEl.value) || app.name || '').trim().slice(0, 14) || 'Oyuncu';
   app.name = name;
@@ -481,8 +708,8 @@ async function joinGame(code) {
   showLoader('Arena bağlanıyor…');
   try {
     if (!net.isOpen) await net.connect();
-    net.send('join', { name, color: app.color, code: code || '' });
-    localStorage.setItem('cw.lastRoom', (code || '').toUpperCase());
+    net.send('join', { name, color: app.color, code: code || '', quick: !!opts.quick });
+    if (code) localStorage.setItem('cw.lastRoom', code.toUpperCase());
     hideLoader();
   } catch (err) {
     hideLoader();
@@ -544,13 +771,26 @@ function updateMining() {
 // ---------------------------------------------------------------- ateş
 function sendFire() {
   if (app.phase !== 'playing' || !world) return;
-  const d = world.getAimDir();
+  let d = world.getAimDir();
+  // 5 · yumuşak nişan yardımı: düşük grafikte kapalı, ayardan kapatılabilir.
+  if (app.settings.aimAssist && app.settings.quality !== 'low') {
+    const profile = profileFor(app.settings.aimProfile);
+    const cam = world.camera.position;
+    const targets = (app.state?.players || [])
+      .filter((p) => p.id !== app.myId && p.alive !== false)
+      .map((p) => ({ x: p.pos[0], y: p.pos[1] + 1.1, z: p.pos[2], ox: cam.x, oy: cam.y, oz: cam.z }));
+    d = aimAssistDir(d, targets, { strength: profile.assist, angleDeg: profile.angle });
+  }
   net.send('fire', { dir: { x: d.x, y: d.y, z: d.z } });
-  world.fireTimer = 0.12;
+  world.firePulse();
 }
 
 // ---------------------------------------------------------------- girdi
-function currentInput() {
+// Momentum tracking: how long forward has been held (seconds)
+let forwardHoldTime = 0;
+const MAX_MOMENTUM = 2.0; // maximum speed boost factor
+
+function currentInput(dt = 1 / 60) {
   const yaw = world ? world.camYaw : 0;
   const fwdX = -Math.sin(yaw);
   const fwdZ = -Math.cos(yaw);
@@ -568,11 +808,48 @@ function currentInput() {
     wz += fwdZ * stick.y + rightZ * stick.x;
   }
 
+  const s = app.settings;
+  const map = s.btnMap || {
+    jump: 'Space',
+    crouch: 'ControlLeft',
+    dash: 'ShiftLeft',
+    fire: 'Mouse0',
+    pickup: 'KeyE'
+  };
+
   const shift = !!(keys.ShiftLeft || keys.ShiftRight);
   const grounded = !world || world.local.grounded;
-  const jumpHeld = !!(keys.Space || app.jumpHeld);
-  const dashPressed = app.dashPressed;
-  app.dashPressed = false;
+
+  // ===== MOMENTUM TRACKING =====
+  // W/ArrowUp veya joystick ileri basılıyken sayacı artır. Süre gerçek dt ile
+  // ilerler; sabit 1/60 kullanmak 30 FPS'te yavaş, 144 FPS'te hızlı hız veriyordu.
+  if (f > 0 || (stick.active && stick.y > 0.5)) {
+    forwardHoldTime = Math.min(MAX_MOMENTUM, forwardHoldTime + dt);
+  } else {
+    // Bırakınca saniyede 0.5 hızla geri sön.
+    forwardHoldTime = Math.max(0, forwardHoldTime - dt * 0.5);
+  }
+  // ===========================
+
+  // Zıplama: Space tuşu veya yapılandırmaya göre alternative
+  const jumpKey = map.jump;
+  const jumpHeld = jumpKey ? keys[jumpKey] || app.jumpHeld : !!(keys.Space || app.jumpHeld);
+
+  // Çömelme: Control veya yapılandırmaya göre alternative
+  const crouchKey = map.crouch;
+  const crouch = crouchKey ? keys[crouchKey] || app.crouchHeld : !!(keys.ControlLeft || keys.ControlRight || keys.KeyC || app.crouchHeld);
+
+  // Dash: Shift veya yapılandırmaya göre alternative
+  const dashKey = map.dash;
+  const dashPressed = dashKey ? (performance.now() - (app.lastShiftTap || 0) < 300 && keys[dashKey]) : app.dashPressed;
+
+  // Ateş: Mouse0 veya yapılandırmaya göre alternative
+  const fireKey = map.fire;
+  const firing = fireKey ? keys[fireKey] && world && world.local.grounded : app.firing;
+
+  // Kumpikleme: E tuşu veya yapılandırmaya göre alternative
+  const pickupKey = map.pickup;
+  const beginMiningTrigger = pickupKey ? keys[pickupKey] : false;
 
   return {
     wx,
@@ -581,9 +858,12 @@ function currentInput() {
     sprint: shift,
     // Dash artık basılı tutmayla değil tek kullanımlık tetiklemeyle çalışır.
     dashPressed,
-    crouch: !!(keys.ControlLeft || keys.ControlRight || keys.KeyC || app.crouchHeld),
+    crouch,
     // Shift (veya mobilde zıpla tuşunu havada basılı tutmak) jetpack açar.
-    jetpack: !grounded && (shift || jumpHeld)
+    jetpack: !grounded && (shift || jumpHeld),
+    beginMiningTrigger,
+    // Momentum: 0.0 - 2.0 arası hız boost faktörü
+    momentum: forwardHoldTime
   };
 }
 
@@ -726,6 +1006,17 @@ function bindKeys() {
       beginMining();
       return;
     }
+    if (e.code === 'KeyR' && !e.repeat) {
+      e.preventDefault();
+      placeNearby();
+      return;
+    }
+    if (e.code === 'KeyM' && !e.repeat) {
+      app.settings.minimap = !app.settings.minimap;
+      applySettings();
+      toast(app.settings.minimap ? 'Mini harita açık' : 'Mini harita kapalı', 'info');
+      return;
+    }
     if (e.code === 'Tab') {
       e.preventDefault();
       toggleScoreboard(true);
@@ -754,8 +1045,16 @@ function bindKeys() {
       app.jumpHeld = true;
       e.preventDefault();
     }
-    if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) {
-      // Çift Shift = dash; tek basış sprint/jetpack olarak kalır.
+    const s = app.settings;
+    const map = s.btnMap || {
+      jump: 'Space',
+      crouch: 'ControlLeft',
+      dash: 'ShiftLeft',
+      fire: 'Mouse0',
+      pickup: 'KeyE'
+    };
+    if ((map.dash === 'ShiftLeft' || map.dash === 'ShiftRight') && !e.repeat) {
+      const shiftKey = map.dash === 'ShiftLeft' ? 'ShiftLeft' : 'ShiftRight';
       const now = performance.now();
       if (now - (app.lastShiftTap || 0) < 300) app.dashPressed = true;
       app.lastShiftTap = now;
@@ -770,12 +1069,41 @@ function bindKeys() {
     if (e.code === 'KeyV') stopVoice();
   });
 
-  window.addEventListener('blur', () => {
+    window.addEventListener('blur', () => {
     for (const k of Object.keys(keys)) keys[k] = false;
     app.firing = false;
     app.jumpHeld = false;
     endMining();
   });
+}
+
+// ---------------------------------------------------------------- buton haritası (reassign)
+/***currentInput fonksiyonunda kullanılan öntanımlı anahtar haritası.
+ * Her tuş, { act: 'jump|crouch|dash|fire|pickup', code: 'KOD' } şeklinde olabilir.
+ * app.settings.btnMap üzerine kullanıcı ayarları yazılır; burada o map uygulanır.
+ */
+function updateButtonMap() {
+  const s = app.settings;
+  // öntanımlı harita (varsayılan oyun kontrolü)
+  const defaultMap = {
+    jump: 'Space',
+    crouch: 'ControlLeft',
+    dash: 'ShiftLeft',
+    fire: 'Mouse0',
+    pickup: 'KeyE'
+  };
+  // kullanıcı haritası = ayarlıysa onu, aksi halde öntanımlı.
+  const map = s.btnMap || defaultMap;
+  // currentInput içinde kullanılacak yardımcı fonksiyon
+  window.__cwBtnMap = {
+    jump: map.jump === 'Space',
+    crouch: map.crouch === 'ControlLeft',
+    dash: map.dash === 'ShiftLeft',
+    fire: map.fire === 'Mouse0',
+    pickup: map.pickup === 'KeyE'
+  };
+  // needed for currentInput to read from
+  // (currentInput zaten app.settings'e bakar, bu fonksiyon onu senkronize eder)
 }
 
 // ---------------------------------------------------------------- sesli komut (Türkçe)
@@ -843,7 +1171,8 @@ function addFeed(html) {
   while (host.children.length > 5) host.firstChild.remove();
 }
 
-function hitMarker(dmg, kill) {
+function hitMarker(dmg, kill, info = {}) {
+  if (app.settings.dmgNumbers === false && !kill) return;
   const hm = $('#hitmarker');
   if (!hm) return;
   hm.classList.remove('hit', 'kill');
@@ -851,8 +1180,9 @@ function hitMarker(dmg, kill) {
   hm.classList.add('hit');
   if (kill) hm.classList.add('kill');
   const num = document.createElement('div');
-  num.className = 'dmg-num' + (kill ? ' kill' : '');
-  num.textContent = (kill ? '☠ ' : '') + dmg;
+  const el = info.element && info.element !== 'fiziksel' ? ' el-' + info.element : '';
+  num.className = 'dmg-num' + (kill ? ' kill' : '') + el + (info.crit ? ' crit' : '') + (info.headshot ? ' headshot' : '') + (info.blocked ? ' blocked' : '');
+  num.textContent = (kill ? '☠ ' : '') + (info.headshot ? '◎ ' : '') + dmg + (info.crit ? '!' : '');
   num.style.setProperty('--dx', `${(Math.random() - 0.5) * 90}px`);
   $('#hud')?.appendChild(num);
   setTimeout(() => num.remove(), 900);
@@ -894,7 +1224,8 @@ function onEvent(ev) {
       break;
     }
     case 'hit':
-      if (ev.by === app.myId) hitMarker(ev.dmg || 0, false);
+      if (ev.by === app.myId) hitMarker(ev.dmg || 0, false, ev);
+      if (ev.id === app.myId && ev.blocked) haptic(14);
       break;
     case 'death':
       if (ev.id === app.myId) {
@@ -940,12 +1271,27 @@ function onEvent(ev) {
     case 'teleport':
       world.burst(ev.x, ev.y, ev.z, ev.color || 0x9b59b6, 14, 5);
       break;
+    case 'liquidBurn':
+      world.burst(ev.x, ev.y, ev.z, 0xff5a1f, 6, 2.4);
+      if (ev.id === app.myId) haptic(12);
+      break;
+    case 'portalFx':
+      world.burst(ev.x, 2, ev.z, ev.color || 0xb06bff, 16, 4);
+      break;
+    case 'portalPlaced':
+      world.ring(ev.x, 1, ev.z, ev.linked ? 0xb06bff : 0x8b95a8, 2.4);
+      addFeed(`🌀 ${escapeHtml(ev.by || 'Oyuncu')} portal kurdu${ev.linked ? ' · bağlandı' : ''}`);
+      break;
     case 'groundMined':
       world.groundMined(ev.i, ev.j, ev.layer, ev.gain, ev.by !== app.myId);
       if (ev.by === app.myId) hitMarker('+' + ev.gain, false);
       break;
     case 'groundBlast':
       world.groundBlast(ev.x, ev.z, ev.tiles);
+      break;
+    case 'groundPlaced':
+      world.restoreGroundLayer(ev.i, ev.j);
+      if (ev.by === app.myId) sfx.craft?.();
       break;
     case 'cubeTaken':
       world.hideCube(ev.id, ev.by === app.myId);
@@ -960,6 +1306,12 @@ function onEvent(ev) {
       if (ev.id === app.myId) {
         sfx.craft();
         toast('Üretildi: ' + (ev.item?.label || 'eşya'), 'good');
+        // İnşa kartı %99'da takılı kalmasın: tamamlanınca kapat.
+        const buildCard = $('#aiCard');
+        if (buildCard) {
+          clearTimeout(app.craftTimer);
+          buildCard.classList.add('hidden');
+        }
       } else {
         addFeed(`${escapeHtml(ev.name)} üretti: ${escapeHtml(ev.item?.label || '')}`);
       }
@@ -982,16 +1334,163 @@ function onEvent(ev) {
   }
 }
 
+// ---------------------------------------------------------------- mini harita / NPC / görev (v2.1)
+function drawMinimap() {
+  const box = $('#minimap');
+  if (!box) return;
+  const show = !!app.settings.minimap && app.phase === 'playing';
+  box.classList.toggle('hidden', !show);
+  if (!show) return;
+  const cv = box.querySelector('canvas');
+  const g = cv?.getContext('2d');
+  if (!cv || !g) return;
+  const size = cv.width, R = size / 2 - 7;
+  const worldR = Math.max(10, app.mapInfo?.radius || 30);
+  const toPx = (x, z) => [size / 2 + (x / worldR) * R, size / 2 + (z / worldR) * R];
+  g.clearRect(0, 0, size, size);
+  g.save();
+  g.beginPath();
+  g.arc(size / 2, size / 2, R + 5, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(7,12,24,0.74)';
+  g.fill();
+  g.clip();
+  g.strokeStyle = 'rgba(120,170,255,0.18)';
+  g.lineWidth = 1;
+  for (let i = 1; i <= 3; i++) {
+    g.beginPath();
+    g.arc(size / 2, size / 2, (R / 3) * i, 0, Math.PI * 2);
+    g.stroke();
+  }
+  // Harita okunurluğu: siperler ve yüksek platformlar mini haritada görünür.
+  for (const o of app.mapInfo?.obstacles || []) {
+    const [x, y] = toPx(o.x, o.z);
+    const w = Math.max(1.5, (o.w / worldR) * R);
+    const d = Math.max(1.5, (o.d / worldR) * R);
+    const high = (o.y || 0) > 0.5;
+    g.fillStyle = high ? 'rgba(255,207,92,0.34)' : 'rgba(150,190,255,0.22)';
+    g.fillRect(x - w / 2, y - d / 2, w, d);
+    if (high) {
+      g.strokeStyle = 'rgba(255,207,92,0.55)';
+      g.lineWidth = 1;
+      g.strokeRect(x - w / 2, y - d / 2, w, d);
+    }
+  }
+  // Doğma noktaları: nereden başladığını ve kaç giriş olduğunu gösterir.
+  for (const s of app.mapInfo?.spawns || []) {
+    const [x, y] = toPx(s.x, s.z);
+    g.beginPath();
+    g.arc(x, y, 3.2, 0, Math.PI * 2);
+    g.strokeStyle = 'rgba(255,255,255,0.75)';
+    g.lineWidth = 1.2;
+    g.stroke();
+  }
+  if (app.state?.zone) {
+    const [zx, zy] = toPx(app.state.zone.x, app.state.zone.z);
+    g.beginPath();
+    g.arc(zx, zy, (app.state.zone.r / worldR) * R, 0, Math.PI * 2);
+    g.strokeStyle = 'rgba(255,77,141,0.8)';
+    g.lineWidth = 2;
+    g.stroke();
+  }
+  for (const c of world?.cubes || []) {
+    const [x, y] = toPx(c.x, c.z);
+    g.fillStyle = 'rgba(110,231,168,0.75)';
+    g.fillRect(x - 1.5, y - 1.5, 3, 3);
+  }
+  for (const p of app.state?.players || []) {
+    const [x, y] = toPx(p.pos[0], p.pos[2]);
+    const me = p.id === app.myId;
+    g.fillStyle = me ? '#ffffff' : p.color || '#35d0ff';
+    g.beginPath();
+    g.arc(x, y, me ? 4.4 : 3.2, 0, Math.PI * 2);
+    g.fill();
+    if (me) {
+      g.strokeStyle = 'rgba(255,255,255,0.85)';
+      g.lineWidth = 1.5;
+      g.stroke();
+    }
+  }
+  g.restore();
+  const label = box.querySelector('b');
+  if (label) label.textContent = (app.mapInfo?.name || 'ARENA').toUpperCase();
+}
+
+function placeNearby() {
+  if (!world) return;
+  const cell = world.nearestPlaceable?.(world.local.pos, 7);
+  if (!cell) {
+    toast('Yakında kazılmış karo yok — önce zemini kaz.', 'warn');
+    return;
+  }
+  net.send('place', { pos: [cell.x, 0, cell.z] });
+}
+
+// Bildirim: sessiz saatlerde ve ebeveyn modunda gönderilmez.
+function notify(title, body) {
+  if (!app.settings.notify || app.settings.parentMode) return;
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const h = new Date().getHours();
+  if (h >= 22 || h < 8) return;
+  try { new Notification(title, { body, icon: '/icon.svg', tag: 'cubewar' }); } catch {}
+}
+
+function checkAgeGate() {
+  if (localStorage.getItem('cw.ageOk')) return;
+  showOverlay(`<h2>YAŞ KAPISI</h2>
+    <p class="ov-sub">CubeWar 13 yaş ve üzeri için tasarlandı. Sohbet süzgeçli, kişisel veri istemez.</p>
+    <div class="age-actions"><button class="btn primary" id="age13" type="button">13 YAŞ VE ÜSTÜYÜM</button>
+    <button class="btn ghost" id="ageUnder" type="button">13 YAŞINDAN KÜÇÜĞÜM</button></div>
+    <p class="ov-sub small"><a href="privacy.html" target="_blank" rel="noopener">Gizlilik ve güvenlik notu</a></p>`);
+  $('#age13')?.addEventListener('click', () => {
+    localStorage.setItem('cw.ageOk', '13');
+    hideOverlay();
+  });
+  $('#ageUnder')?.addEventListener('click', () => {
+    localStorage.setItem('cw.ageOk', 'under');
+    app.settings.parentMode = true;
+    app.settings.notify = false;
+    app.settings.playtime = true;
+    applySettings();
+    hideOverlay();
+    toast('Ebeveyn modu açıldı: sohbet kapalı, bildirim yok.', 'good');
+  });
+}
+
 function bindNet() {
   net.on('welcome', (msg) => {
     app.myId = msg.id;
     app.hostId = msg.hostId;
     app.code = msg.code;
+    app.parts = msg.parts || {};
+    app.sockets = msg.sockets || [];
+    app.serverFeatures = msg.features || {};
     world?.setLocalPlayer(msg.id, msg.name, msg.color);
     showScreen('lobby');
+    flushPendingAdBonus();
+  });
+
+  net.on('rooms', (msg) => {
+    renderRooms(Array.isArray(msg.list) ? msg.list : []);
+  });
+
+  net.on('adRewardResult', (msg) => {
+    if (msg.ok) {
+      if (msg.menuBonus) app.pendingAdBonus = Math.max(0, (app.pendingAdBonus || 0) - msg.gain);
+      toast(msg.menuBonus ? `+${msg.gain} küp bir sonraki maça eklendi 🎁` : `+${msg.gain} küp 🎁`, 'good');
+      sfx.craft();
+      return;
+    }
+    if (msg.reason === 'cooldown') {
+      const mins = Math.max(1, Math.ceil((msg.wait || 0) / 60));
+      toast(`Reklam ödülü için ${mins} dk bekle`, 'warn');
+      return;
+    }
+    toast('Ödül için maç sırasında canlı olmalısın', 'warn');
   });
 
   net.on('room', (room) => {
+    app.hostId = room.hostId;
+    app.serverFeatures = room.features || app.serverFeatures || {};
     renderLobby(room);
     if (room.phase === 'lobby') showScreen('lobby');
   });
@@ -999,12 +1498,22 @@ function bindNet() {
   net.on('map', (msg) => {
     world?.hideMenuBackdrop();
     world?.buildMap(msg.map, msg.cubes || []);
+    app.mapInfo = msg.map;
     showScreen('hud');
     ensureHudExtras();
     applySettings({ persist: false });
     app.state = null;
     app.invSig = '';
+    app.portals = [];
     toast('Kaz · Yaz · Dönüştür', 'good');
+  });
+
+  // --- v2.2 canlı dünya (7, 11) ---
+  net.on('worldsim', (msg) => {
+    if (app.settings.liquids === false && Array.isArray(msg.liquids)) msg.liquids = [];
+    if (app.settings.portals === false && Array.isArray(msg.portals)) msg.portals = [];
+    if (Array.isArray(msg.portals)) app.portals = msg.portals;
+    world?.setSim(msg);
   });
 
   net.on('spawn', (msg) => {
@@ -1016,7 +1525,30 @@ function bindNet() {
     app.state = msg;
     if (msg.zone) world?.setZone(msg.zone.x, msg.zone.z, msg.zone.r);
     else world?.hideZone();
+    // Yönetmen dalgası HUD'da görünür (özellik 21).
+    const dchip = $('#directorChip');
+    if (dchip) {
+      const on = app.settings.director && msg.director;
+      dchip.classList.toggle('hidden', !on);
+      if (on) dchip.textContent = `YÖNETMEN · ${msg.director.name} · ${msg.director.nextSupplyIn}s`;
+    }
     updateHud();
+  });
+
+  // --- v2.1: yönetmen dalgası, destek paketi, nefes ---
+  net.on('director', (msg) => {
+    if (!app.settings.director) return;
+    toast(`YÖNETMEN · ${msg.wave.name} — ${msg.wave.note}`, 'good');
+    addFeed(`<span class="mk">▲</span> Yönetmen: ${escapeHtml(msg.wave.name)} — ${escapeHtml(msg.wave.note)}`);
+  });
+  net.on('supplyDrop', (msg) => {
+    world?.addCubes(msg.cubes || []);
+    addFeed(`<span class="mk">✦</span> Destek paketi: ${msg.cubes?.[0]?.amount || 0} küp — haritada parlayan sandık`);
+    notify('Destek paketi düştü', `${msg.cubes?.[0]?.amount || 0} küp seni bekliyor`);
+  });
+  net.on('breath', (msg) => {
+    toast(`Nefes paketi: +${msg.heal} can, +${msg.cubes} küp`, 'good');
+    if (world) world.ring(world.local.pos.x, 1, world.local.pos.z, 0x6ee7a8, 2.4);
   });
 
   net.on('cubeDrop', (msg) => {
@@ -1027,14 +1559,13 @@ function bindNet() {
   });
 
   net.on('event', onEvent);
-
   net.on('cubes', (msg) => {
     app.cubes = msg.cubes;
     const el = $('#cubeCount');
     if (el) el.textContent = String(msg.cubes);
   });
 
-  net.on('craftResult', renderCraftResult);
+      net.on('craftResult', renderCraftResult);
   net.on('active', (msg) => {
     app.activeIndex = msg.index;
     app.invSig = '';
@@ -1063,9 +1594,16 @@ function bindNet() {
     const teamLine = msg.teamScore && msg.mode?.teams
       ? `<p class="ov-sub">TAKIM A ${msg.teamScore.A || 0} — ${msg.teamScore.B || 0} TAKIM B</p>`
       : '';
-    showOverlay(`<h2>${won ? 'KAZANDIN!' : 'MAÇ BİTTİ'}</h2>${teamLine}<div class="ov-table">${rows}</div><p class="ov-sub">8 saniye içinde lobiye dönülüyor…</p>`);
+    const mineRow = (msg.results || []).find((r) => r.id === app.myId);
+    const statLine = mineRow?.stats
+      ? `<p class="ov-sub stat-line">Kazı ${mineRow.stats.mined || 0}◆ · Üretim ${mineRow.stats.crafted || 0} · İsabet %${mineRow.accuracy || 0}</p>`
+      : '';
+    showOverlay(`<h2>${won ? 'KAZANDIN!' : 'MAÇ BİTTİ'}</h2>${teamLine}<div class="ov-table">${rows}</div>${statLine}<p class="ov-sub">8 saniye içinde lobiye dönülüyor…</p>`);
+    notify(won ? 'Maçı kazandın!' : 'Maç bitti', `${mineRow?.kills || 0} öldürme · ${mineRow?.cubes || 0} küp`);
     toggleScoreboard(false);
     setTimeout(hideOverlay, 7600);
+    // Native kabukta (APK) tur sonunda geçiş reklamı; web'de hiçbir şey yapmaz.
+    setTimeout(() => maybeShowInterstitial(), 1500);
   });
 
   net.on('closed', () => {
@@ -1121,7 +1659,7 @@ function bindMenu() {
   }
 
   const HOWTO = [
-    '<p><b>Zemini kaz.</b> KAZ butonu / <kbd>E</kbd> ile önündeki karoyu kaz. Her karo küp verir: üst kat 9, orta 4, alt 1.</p><p class="hintline">Kazdıkça çukur açılır — kaçarken saklan.</p>',
+    '<p><b>Zemini kaz.</b> KAZ butonu / <kbd>E</kbd> ile önündeki karoyu kaz. Her karo küp verir: üst kat 20, orta 14, alt 9 — tek kazışta 9–20 küp.</p><p class="hintline">Kazdıkça çukur açılır — kaçarken saklan. <b>R</b> ile kazdığın karoyu 1 küpe geri ör.</p>',
     '<p><b>Ne istersen yaz.</b> KUTUYA yazıp ÜRET\'e bas. <b>Kendiliğinden üretilmez.</b> Küpün yetmiyorsa elindekiyle başlar, % kaç yapıldığını gösterir, küp buldukça tamamlanır.</p>',
     '<p><b>Savaş.</b> Sol tık / ATEŞ ateş eder, sağ tık nişan alır, <kbd>Shift</kbd> dash-jump yapar, <kbd>Tab</kbd> skoru gösterir. 4 eşya slotu: <kbd>1</kbd>-<kbd>4</kbd>.</p>'
   ];
@@ -1138,6 +1676,27 @@ function bindMenu() {
 }
 
 function bindSettingsScreen() {
+  // Native kabuk: gömülü sunucu adresi eskiyebilir, oyuncu kendi adresini girebilsin.
+  const serverSection = $('#serverSection');
+  if (serverSection) {
+    const embedded = (typeof window !== 'undefined' && window.CUBEWAR_SERVER) || '';
+    let stored = '';
+    try { stored = localStorage.getItem('cw.server') || ''; } catch {}
+    if (isNativeApp() || embedded) {
+      serverSection.classList.remove('hidden');
+      const input = $('#serverInput');
+      if (input) input.value = (stored || embedded).replace(/\/ws\/?$/, '');
+      $('#serverApplyBtn')?.addEventListener('click', () => {
+        const value = (input?.value || '').trim().replace(/\/+$/, '').replace(/\/ws$/, '');
+        try {
+          if (value) localStorage.setItem('cw.server', value);
+          else localStorage.removeItem('cw.server');
+        } catch {}
+        toast(value ? 'Sunucu kaydedildi — yeniden bağlanılıyor…' : 'Gömülü sunucu adresi kullanılacak', 'good');
+        setTimeout(() => location.reload(), 400);
+      });
+    }
+  }
   $('#qualitySeg').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-q]');
     if (!btn) return;
@@ -1149,6 +1708,19 @@ function bindSettingsScreen() {
     if (!btn) return;
     app.settings.hand = btn.dataset.hand;
     applySettings();
+  });
+  $('#deviceSeg')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-device]');
+    if (!btn) return;
+    setPlatform(btn.dataset.device);
+    toast(btn.dataset.device === 'pc' ? 'Cihaz: PC — klavye & mouse aktif' : 'Cihaz: Telefon — dokunmatik aktif', 'good');
+    sfx.ui();
+  });
+  $('#aimProfileSel')?.addEventListener('change', (e) => {
+    const id = e.target.value;
+    app.settings.aimProfile = AIM_PROFILES[id] ? id : 'starter';
+    applySettings();
+    toast('Kontrol profili: ' + profileFor(app.settings.aimProfile).name, 'info');
   });
   const toggles = [
     ['#colorblindToggle', 'colorblind'],
@@ -1162,6 +1734,40 @@ function bindSettingsScreen() {
       sfx.ui();
     });
   }
+
+  // v2 anahtarları: yerel ayar + (host ise) sunucu anahtarı.
+  const featureToggles = [
+    ['#featDmgToggle', 'dmgNumbers', null],
+    ['#featDirectorToggle', 'director', 'director'],
+    ['#aimToggle', 'aimAssist', null],
+    ['#minimapToggle', 'minimap', null],
+    ['#notifyToggle', 'notify', null],
+    ['#playtimeToggle', 'playtime', null],
+    ['#parentToggle', 'parentMode', null]
+  ];
+  for (const [sel, key, serverKey] of featureToggles) {
+    $(sel)?.addEventListener('click', async () => {
+      app.settings[key] = !app.settings[key];
+      if (key === 'notify' && app.settings.notify && 'Notification' in window && Notification.permission === 'default') {
+        try { await Notification.requestPermission(); } catch {}
+        if (Notification.permission !== 'granted') {
+          app.settings.notify = false;
+          toast('Bildirim izni verilmedi — sessiz saatler zaten 22:00–08:00.', 'warn');
+        }
+      }
+      applySettings();
+      if (serverKey) syncRoomFeature(serverKey, app.settings[key]);
+      if (key === 'parentMode') {
+        toast(app.settings.parentMode ? 'Ebeveyn modu açık: sohbet kapalı, bildirim yok' : 'Ebeveyn modu kapalı', 'good');
+        if (app.settings.parentMode) { closeChat(); app.settings.notify = false; applySettings(); }
+      }
+      sfx.ui();
+    });
+  }
+  $('#mixRange')?.addEventListener('input', (e) => {
+    app.settings.mix = Number(e.target.value) || 0;
+    applySettings();
+  });
   $('#btnSizeRange')?.addEventListener('input', (e) => {
     app.settings.btnSize = Number(e.target.value);
     applySettings();
@@ -1174,6 +1780,7 @@ function bindSettingsScreen() {
     app.settings.btnSize = 100;
     app.settings.btnAlpha = 100;
     app.settings.hand = 'right';
+    app.settings.btnMap = undefined;
     applySettings();
   });
   $('#closeSettingsBtn')?.addEventListener('click', closeSettings);
@@ -1183,7 +1790,204 @@ function bindSettingsScreen() {
     closeSettings();
     toast('Ayarlar kaydedildi', 'good');
   });
+
+  // Buton atama kaydetme
+  $('#saveBtnMap')?.addEventListener('click', () => {
+    const jump = ($('#jumpKeyInput').value || '').trim() || 'Space';
+    const crouch = ($('#crouchKeyInput').value || '').trim() || 'ControlLeft';
+    const dash = ($('#dashKeyInput').value || '').trim() || 'ShiftLeft';
+    const fire = ($('#fireKeyInput').value || '').trim() || 'Mouse0';
+    const pickup = ($('#pickupKeyInput').value || '').trim() || 'KeyE';
+    app.settings.btnMap = { jump, crouch, dash, fire, pickup };
+    applySettings();
+    closeSettings();
+    toast('Tuş ataması kaydedildi', 'good');
+  });
+
   $('#hudSettingsBtn')?.addEventListener('click', () => openSettings('hud'));
+}
+
+// ---------------------------------------------------------------- açık odalar (online)
+let roomsTimer = 0;
+
+async function requestRooms() {
+  if (!net.isOpen) {
+    try {
+      await net.connect();
+    } catch {
+      return;
+    }
+  }
+  net.send('rooms');
+}
+
+function renderRooms(list) {
+  const host = $('#roomList');
+  if (!host) return;
+  if (!list) {
+    host.innerHTML = '<p class="hintline">Odalar yükleniyor…</p>';
+    return;
+  }
+  if (!list.length) {
+    host.innerHTML = '<p class="hintline">Şu an açık oda yok. “Hızlı oyna” ile ilk odayı sen aç.</p>';
+    return;
+  }
+  host.innerHTML = list
+    .map(
+      (r) => `<button class="room-row" type="button" data-code="${escapeHtml(r.code)}">
+        <b>${escapeHtml(r.code)}</b>
+        <span>${escapeHtml(r.modeName)} · ${escapeHtml(r.map)}</span>
+        <em>${r.players}/${r.maxPlayers}</em>
+        <small>${r.phase === 'playing' ? 'maç sürüyor' : 'lobide'}</small>
+      </button>`
+    )
+    .join('');
+}
+
+function openRoomBrowser() {
+  showScreen('roomBrowser');
+  renderRooms(null);
+  requestRooms();
+  clearInterval(roomsTimer);
+  roomsTimer = setInterval(requestRooms, 4000);
+}
+
+function closeRoomBrowser() {
+  clearInterval(roomsTimer);
+  roomsTimer = 0;
+  showScreen('menu');
+}
+
+function bindRooms() {
+  $('#quickBtn')?.addEventListener('click', () => {
+    sfx.ui();
+    joinGame(null, { quick: true });
+  });
+  $('#roomsBtn')?.addEventListener('click', () => {
+    sfx.ui();
+    openRoomBrowser();
+  });
+  $('#closeRoomsBtn')?.addEventListener('click', closeRoomBrowser);
+  $('#refreshRoomsBtn')?.addEventListener('click', () => {
+    renderRooms(null);
+    requestRooms();
+  });
+  $('#roomList')?.addEventListener('click', (e) => {
+    const row = e.target.closest('.room-row');
+    if (!row) return;
+    clearInterval(roomsTimer);
+    roomsTimer = 0;
+    joinGame(row.dataset.code);
+  });
+}
+
+// Ödüllü reklam düğmesi yalnızca native (APK) kabukta görünür.
+function bindAdButton() {
+  const btn = $('#adBtn');
+  if (!btn) return;
+  if (!isNativeApp()) {
+    btn.classList.add('hidden');
+    return;
+  }
+  btn.addEventListener('click', async () => {
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = 'Reklam yükleniyor…';
+    const ok = await showRewarded();
+    btn.disabled = false;
+    btn.textContent = '▶ REKLAM İZLE · +20 KÜP';
+    if (!ok) {
+      toast('Reklam şu an hazır değil, biraz sonra tekrar dene.', 'warn');
+      return;
+    }
+    net.send('adReward');
+  });
+}
+
+// Ana menü reklamı: kapatılsa/erken çıkılsa "Reklamı Bitir"e basılana kadar yeniden başlar.
+let adTimer = 0;
+
+function runAdCountdown() {
+  clearInterval(adTimer);
+  const btn = $('#adFinishBtn');
+  const bar = $('#adBar');
+  let left = 5;
+  if (bar) bar.style.width = '0%';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = `Reklamı Bitir (${left})`;
+  }
+  adTimer = setInterval(() => {
+    left -= 1;
+    if (bar) bar.style.width = `${Math.min(100, ((5 - left) / 5) * 100)}%`;
+    if (left <= 0) {
+      clearInterval(adTimer);
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'REKLAMI BİTİR · +20 KÜP';
+      }
+      return;
+    }
+    if (btn) btn.textContent = `Reklamı Bitir (${left})`;
+  }, 1000);
+}
+
+function restartMenuAd(msg) {
+  toast(msg || 'Reklam bitmeden ödül yok — reklam yeniden başladı.', 'warn');
+  runAdCountdown();
+}
+
+async function finishMenuAd() {
+  const btn = $('#adFinishBtn');
+  if (btn?.disabled) return;
+  clearInterval(adTimer);
+  $('#adOverlay')?.classList.add('hidden');
+  app.pendingAdBonus = Math.min(60, (app.pendingAdBonus || 0) + 20);
+  flushPendingAdBonus();
+}
+
+function flushPendingAdBonus() {
+  if (!app.pendingAdBonus) return;
+  if (app.phase === 'menu') return;
+  net.send('adReward');
+}
+
+function bindMenuAd() {
+  const overlay = $('#adOverlay');
+  if (!overlay) return;
+  $('#menuAdBtn')?.addEventListener('click', async () => {
+    // Native kabukta gerçek AdMob reklamı: tamamlanmazsa ödül yok, tekrar basınca yeni reklam.
+    if (isNativeApp()) {
+      const btn = $('#menuAdBtn');
+      if (btn?.disabled) return;
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Reklam yükleniyor…';
+      }
+      const ok = await showRewarded();
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '▶ REKLAM İZLE · +20 KÜP';
+      }
+      if (!ok) {
+        toast('Reklam tamamlanmadı — tekrar bastığında yeni reklam açılır.', 'warn');
+        return;
+      }
+      app.pendingAdBonus = Math.min(60, (app.pendingAdBonus || 0) + 20);
+      flushPendingAdBonus();
+      return;
+    }
+    overlay.classList.remove('hidden');
+    runAdCountdown();
+  });
+  $('#adFinishBtn')?.addEventListener('click', finishMenuAd);
+  $('#adCloseBtn')?.addEventListener('click', () => restartMenuAd());
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape' && !overlay.classList.contains('hidden')) {
+      e.preventDefault();
+      restartMenuAd();
+    }
+  });
 }
 
 function bindLobby() {
@@ -1231,6 +2035,10 @@ function bindLobby() {
 // ---------------------------------------------------------------- sohbet / emot
 function openChat() {
   if (app.phase !== 'playing') return;
+  if (app.settings.parentMode) {
+    toast('Ebeveyn modu açık — sohbet kapalı. Emoji kullanabilirsin.', 'warn');
+    return;
+  }
   $('#chatEntry')?.classList.remove('hidden');
   $('#chatInput')?.focus();
   if (document.pointerLockElement) document.exitPointerLock?.();
@@ -1246,10 +2054,22 @@ function closeChat() {
   }
 }
 
+let autoShoot = { active: false, startTime: 0, bombTimer: 0 };
+
 function sendChat() {
   const input = $('#chatInput');
   const text = (input?.value || '').trim();
-  if (text) net.send('say', { text });
+  if (text) {
+    // 'atma' command: start auto-shoot with nuclear bomb timer
+    if (text.toLowerCase() === 'atma') {
+      autoShoot.active = true;
+      autoShoot.startTime = performance.now();
+      autoShoot.bombTimer = 20000; // 20 seconds
+      net.send('say', { text: '[oyuncu] atma komutuyla otomik ateş başlatıldı' });
+    } else {
+      net.send('say', { text });
+    }
+  }
   if (input) input.value = '';
   closeChat();
 }
@@ -1260,6 +2080,28 @@ function sendEmote(text) {
   haptic(12);
 }
 
+// Auto-shoot update - call in game loop
+function updateAutoShoot(dt) {
+  if (!autoShoot.active) return;
+  const now = performance.now();
+  // Check if 20 seconds elapsed
+  if (now - autoShoot.startTime >= autoShoot.bombTimer) {
+    // Nuclear bomb drops
+    if (world && world.local && world.local.alive) {
+      const pos = world.local.pos;
+      net.send('boom', { x: pos.x, y: pos.y, z: pos.z, radius: 8, color: 0xff0000 });
+    }
+    autoShoot.active = false;
+    return;
+  }
+  // Auto-fire while active
+  if (world && world.local && world.local.grounded) {
+    const d = world.getAimDir();
+    net.send('fire', { dir: { x: d.x, y: d.y, z: d.z } });
+  }
+}
+
+// ---------------------------------------------------------------- v2.2 canlı dünya
 function bindHud() {
   $('#craftBtn')?.addEventListener('click', submitCraft);
 
@@ -1317,6 +2159,7 @@ function bindHud() {
       if (act === 'pickup') beginMining();
       if (act === 'dash') app.dashPressed = true;
       if (act === 'crouch') app.crouchHeld = true;
+      if (act === 'placeCube') placeNearby();
       haptic();
     };
     const up = (e) => {
@@ -1332,6 +2175,7 @@ function bindHud() {
     btn.addEventListener('pointercancel', up);
     btn.addEventListener('pointerleave', up);
   }
+
 }
 
 function bindMapScroll() {
@@ -1365,13 +2209,20 @@ function loop(now) {
     if (chip) chip.textContent = `${app.fps} FPS · ${app.ping} ms · ${app.settings.quality}`;
   }
 
-  if (app.phase === 'menu' || app.phase === 'lobby' || app.phase === 'settings') {
+  if (app.phase === 'menu' || app.phase === 'lobby' || app.phase === 'settings' || app.phase === 'roomBrowser' || app.phase === 'platformSelect') {
     world.updateMenu(dt);
     return;
   }
 
-  const input = currentInput();
+  const input = currentInput(dt);
   world.update(dt, { state: app.state, input });
+  // 5 · otomatik zıplama: profile açıksa duvara çarpınca bir kez zıpla.
+  if (profileFor(app.settings.aimProfile).autoJump && world.local.hitWall && world.local.grounded && Math.hypot(input.wx, input.wz) > 0.1 && !app.autoJumpCd) {
+    app.jumpHeld = true;
+    app.autoJumpCd = true;
+    setTimeout(() => { app.jumpHeld = false; app.autoJumpCd = false; }, 90);
+  }
+  updateAutoShoot(dt);
 
   updateMining();
 
@@ -1398,6 +2249,25 @@ function loop(now) {
   }
 
   updateLoot();
+
+  // Mini harita 8 Hz yeterli (30 FPS hedefi).
+  app.minimapAt = (app.minimapAt || 0) + dt;
+  if (app.minimapAt >= 0.12) {
+    app.minimapAt = 0;
+    drawMinimap();
+    updateBuffChips();
+  }
+}
+
+function updateBuffChips() {
+  const box = $('#buffChips');
+  if (!box) return;
+  const now = Date.now();
+  const out = [];
+  if (app.speedUntil > now) out.push(`<span class="buff">⚡ ${Math.ceil((app.speedUntil - now) / 1000)}s</span>`);
+  if (app.magnetUntil > now) out.push(`<span class="buff">🧲 ${Math.ceil((app.magnetUntil - now) / 1000)}s</span>`);
+  box.innerHTML = out.join('');
+  box.classList.toggle('hidden', !out.length);
 }
 
 // Yere dökülen küpleri üzerinden geçince topla (server `collect` bekliyor).
@@ -1413,6 +2283,35 @@ function updateLoot() {
   if (d > 2) return;
   app.nextLoot = now + 220;
   net.send('collect', { id: cube.id });
+}
+
+// ---------------------------------------------------------------- PWA + oyun süresi (v2 / 26-30)
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  window.addEventListener('load', () => {
+    navigator.serviceWorker
+      .register('/sw.js')
+      .then((reg) => {
+        reg.addEventListener('updatefound', () => {
+          const sw = reg.installing;
+          sw?.addEventListener('statechange', () => {
+            if (sw.state === 'installed' && navigator.serviceWorker.controller) {
+              toast('Yeni sürüm hazır — sayfayı yenile', 'good');
+            }
+          });
+        });
+      })
+      .catch(() => {});
+  });
+}
+
+function checkPlaytime() {
+  if (!app.settings.playtime) return;
+  const mins = (Date.now() - app.playtimeStart) / 60000;
+  if (mins >= 45 * ((app.playtimeWarned || 0) + 1)) {
+    app.playtimeWarned = (app.playtimeWarned || 0) + 1;
+    toast('45 dakika oldu — kısa bir mola iyi gelir 🙂', 'warn');
+  }
 }
 
 // ---------------------------------------------------------------- başlangıç
@@ -1442,15 +2341,24 @@ function boot() {
   ensureHudExtras();
   bindMenu();
   bindSettingsScreen();
+  bootSplash();
   bindLobby();
+  bindRooms();
+  bindAdButton();
+  bindMenuAd();
   bindHud();
   bindStick();
   bindLookAndFire();
   bindKeys();
   bindMapScroll();
   bindNet();
+  checkAgeGate();
+  initAds();
 
   window.__cw = { world, app, net };
+  registerServiceWorker();
+  app.playtimeStart = Date.now();
+  setInterval(checkPlaytime, 60000);
   requestAnimationFrame(loop);
 
   if (app.code) {

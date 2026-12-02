@@ -242,7 +242,7 @@ const CONCEPTS = [
   { cats: "food", keys: ["ekmek", "elma", "pizza", "hamburger", "yemek", "meyve", "dondurma", "pasta"] },
   { cats: "magic", keys: ["buyu", "sihir", "asa", "buyucu", "tilsim", "buyulu"] },
   { cats: "cyber2", keys: ["robot", "bilgisayar", "lazer", "drone", "yapay zeka", "lazer silahi", "lazer kilici"] },
-  { cats: "animal", keys: ["kaplan", "kurt", "ayi", "kartal", "yilan", "kedi", "fil", "maymun", "timsah", "dinozor", "balik", "kus", "koyun", "inek", "tavsan", "bocek"] },
+  { cats: "animal", keys: ["kaplan", "kurt", "ayi", "kartal", "yilan", "kedi", "fil", "maymun", "timsah", "dinozor", "balik", "kus", "koyun", "inek", "tavsan", "bocek", "kopek", "zurafa", "penguen", "baykus", "horoz", "tavuk", "geyik", "domuz", "fare", "kurbaga", "yunus", "balina", "orumcek", "akrep", "kaplumbaga", "panda", "koala", "sincap", "kelebek", "ari", "aslan", "leopar", "ceylan", "midilli", "at", "ordek", "guvercin", "papagan", "kertenkele", "kartal"] },
   // ---- YENI ALETLER / FIRLATILABILIRLER ----
   { cats: "throwable", keys: ["ender incisi", "ender pearl", "ender gozu", "inci", "boncuk", "teleport incisi", "isinlanma incisi", "portal incisi", "firlatma incisi"] },
   // ===== BINILEBILIR =====
@@ -392,7 +392,9 @@ function detectModel(t, cat) {
   if (/tufek|rifle|sniper|av tufegi/.test(t)) return "rifle";
   if (/pompali|shotgun/.test(t)) return "shotgun";
   if (cat === "genie") return "genie";
-  if (cat === "pet" || cat === "animal") return "trex";
+  // Hayvanların hepsi T-Rex olmasın: model boş kalır, istemci metinden
+  // (kedi, köpek, zürafa…) gerçek prosedürel modeli kurar.
+  if (cat === "pet" || cat === "animal") return "";
   if (cat === "anime") return "hero";
   if (cat === "magic") return "staff";
   if (cat === "throwable") return "orb";
@@ -701,7 +703,7 @@ function generateItem(rawText) {
     const animalName = String(ammoLabel || animalAmmo).replace(/^./, (c) => c.toLocaleUpperCase("tr"));
     label = /(minigun|gatling|makineli)/.test(t) ? `${animalName} Atan Minigun` : `${animalName} Atan Silah`;
   }
-  if (trexModel && !animalAmmo) label = "T-Rex";
+  if (trexModel && !animalAmmo && /trex|t rex|tyranno|godzilla|dinozor|dino/.test(t)) label = "T-Rex";
   if (heroModel && !animalAmmo) label = model[0].toUpperCase() + model.slice(1);
   label = label.slice(0, 30);
 
@@ -733,6 +735,15 @@ function generateItem(rawText) {
   return {
     id,
     input: analyzed.slice(0, 200),
+    // Serbest metin → istemci metinden prosedürel model üretir. Anahtar kelime
+    // bulunamadığında ya da yalnızca genel varsayılan model (gun/minigun/rifle)
+    // seçildiğinde devreye girer; "ne yazarsan yaz" gerçek bir model çıkar.
+    procedural: (() => {
+      const explicitWeapon = /(tabanca|pistol|tufek|rifle|silah|\bgun\b|lazer|laser|blaster|bazooka|minigun|gatling|makineli|roketatar|cannon|\btop\b)/.test(t);
+      const genericModel = model === 'gun' || model === 'minigun' || model === 'rifle';
+      if (!explicitWeapon && (hits.length === 0 || genericModel)) return raw.slice(0, 120);
+      return null;
+    })(),
     inputLength: raw.length,
     label,
     labelEn: label,

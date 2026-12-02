@@ -1,0 +1,71 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!129 &1
+PlayerSettings:
+  m_ActiveColorSpace: 0
+  m_MultithreadedRendering: 1
+  m_UsePlayerLog: 1
+  m_ResolutionDialogBanner: 
+  m_ApplicationIdentifier:
+    Android: com.cubewar.game
+    Standalone: com.cubewar.game
+  m_BuildTarget: 13
+  m_BuildTargetGroup: 7
+  m_ProductName: CubeWar
+  m_CompanyName: CubeWar
+  m_BundleVersion: 1.9.4
+  m_DefaultScreenWidth: 1080
+  m_DefaultScreenHeight: 1920
+  m_DefaultIsNativeResolution: 1
+  m_DefaultIsFullScreen: 1
+  m_RunInBackground: 1
+  m_SplashScreen: 
+  m_ResolutionDialog: 0
+  m_UseFixedUpdate: 0
+  m_FixedDeltaTime: 0.02
+  m_MaximumDeltaTime: 0.33333334
+  m_TimeScale: 1
+  m_CaptureSingleScreen: 0
+  m_StereoRenderingPath: 0
+  m_ActiveInputHandler: 1
+  m_SpritePackerPadding: 4
+  m_SpritePacker: 0
+  m_UseAssetBundleManifest: 0
+  m_Logging: 0
+  m_NewInputSystem: 1
+  m_Orientation: 1
+  m_AllowedAutorotateToPortrait: 1
+  m_AllowedAutorotateToPortraitUpsideDown: 0
+  m_AllowedAutorotateToLandscapeLeft: 0
+  m_AllowedAutorotateToLandscapeRight: 0
+  m_UseAnimatedAutorotation: 0
+  m_ScreenBlanking: 0
+  m_VSyncCount: 0
+  m_FullscreenMode: 1
+  m_ResizableWindow: 0
+  m_ForceSingleInstance: 0
+  m_Use DXGI Flip Model Swapchain: 0
+  m_Use DXGI Flip Discard: 0
+  m_SwapChainBitDepth: 0
+  m_VulkanNumSwapchainImages: 2
+  m_MTRendering: 1
+  m_GPUComputeEnabled: 0
+  m_UseHDR: 0
+  m_UseSRGB: 1
+  m_Use32BitDisplayBuffer: 1
+  m_AppleDeveloperTeamID: 
+  m_iOSTargetOSVersionString: 12.0
+  m_iOSRequiresPersistentWiFi: 0
+  m_iOSAllowHTTPDownload: 1
+  m_iOSUrlSchemes: []
+  m_AndroidTargetSdkVersion: 34
+  m_AndroidMinSdkVersion: 24
+  m_AndroidPreferredInstallLocation: 1
+  m_AndroidIsGame: 1
+  m_AndroidIsInstantApp: 0
+  m_AndroidDisableDepthAndStencilBuffers: 0
+  m_AndroidEnableArCore: 0
+  m_AndroidUseCustomKeystore: 1
+  m_AndroidKeystoreName: cubewar-release.jks
+  m_AndroidKeyaliasName: cubewar
+  m_AndroidBundleVersionCode: 4

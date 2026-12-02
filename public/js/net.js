@@ -1,10 +1,29 @@
+// Sunucu adresi: native kabukta build ile gömülen window.CUBEWAR_SERVER,
+// yoksa Ayarlar'da girilen cw.server, yoksa aynı köken (tarayıcı) kullanılır.
+function serverUrl() {
+  const read = (v) => (typeof v === 'string' ? v.trim() : '');
+  let base = '';
+  try {
+    base = read(window.CUBEWAR_SERVER) || read(localStorage.getItem('cw.server'));
+  } catch {
+    base = '';
+  }
+  if (base) {
+    if (base.startsWith('https://')) base = 'wss://' + base.slice(8);
+    else if (base.startsWith('http://')) base = 'ws://' + base.slice(7);
+    base = base.replace(/\/+$/, '');
+    return /\/ws$/.test(base) ? base : base + '/ws';
+  }
+  return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
+}
+
 export class Net {
   constructor() {
     this.ws = null;
     this.handlers = new Map();
     this.queue = [];
     this.isOpen = false;
-    this.url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
+    this.url = serverUrl();
   }
 
   on(type, fn) {

@@ -3,8 +3,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer } from 'ws';
-import { MAPS, mapById, genCubes, spawnPoint, GROUND, groundCell, groundKey } from './maps.js';
+import { MAPS, mapById, genCubes, spawnPoint, respawnPoint, GROUND, groundCell, groundKey } from './maps.js';
 import { generateItem } from './ai.js';
+import { maskChat, checkPrompt, SAFETY_MESSAGES } from './safety.js';
+import { calcDamage, armorOf, playerElement, elementOf } from './combat.js';
+import { DIRECTOR, waveAt, createDirector, supplySpots, breatheReady, breathEffect, waveAnnouncement } from './director.js';
+import {
+  seedRng, createLiquids, stepLiquids, liquidAtPoint, LIQUID,
+  placePortal, portalAt, portalTarget, PORTAL
+} from './worldsim.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -126,11 +133,50 @@ function createRoom(selectedMode = 'classic') {
     endedAt: 0,
     results: null,
     mode: selectedMode,
+    maxPlayers: mode.maxPlayers,
     teamScore: { A: 0, B: 0 },
-    zone: null
+    zone: null,
+    director: createDirector(),
+    // V2.2 canlı dünya (7 ve 11)
+    liquids: null,
+    portals: [],
+    simDirty: false,
+    // Özellik anahtarları: her yeni sistem ayardan kapatılabilir.
+    features: {
+      director: true, damageNumbers: true, liquids: false, portals: false
+    }
   };
   rooms.set(code, room);
   return room;
+}
+
+function maxPlayersOf(room) {
+  return (GAME_MODES[room.mode] || GAME_MODES.classic).maxPlayers;
+}
+
+// Açık oda listesi: maç sürenler de görünür ama yalnız boş yer varsa katılınır.
+function roomSummary(room) {
+  const mode = GAME_MODES[room.mode] || GAME_MODES.classic;
+  const map = mapById(room.mapId);
+  const host = room.players.get(room.hostId);
+  return {
+    code: room.code,
+    mode: room.mode,
+    modeName: mode.name,
+    map: map.name,
+    players: room.players.size,
+    maxPlayers: mode.maxPlayers,
+    phase: room.phase,
+    timeLeft: room.phase === 'playing' ? Math.max(0, Math.round((room.endsAt - Date.now()) / 1000)) : mode.roundSeconds,
+    host: host ? host.name : ''
+  };
+}
+
+function joinableRooms() {
+  return [...rooms.values()]
+    .filter((r) => r.players.size < maxPlayersOf(r))
+    .map(roomSummary)
+    .sort((a, b) => b.players - a.players || a.code.localeCompare(b.code));
 }
 
 function roomInfo(room) {
@@ -169,7 +215,8 @@ function roomInfo(room) {
       teams: !!mode.teams,
       scoreLimit: mode.scoreLimit || 0,
       description: mode.description
-    }
+    },
+    features: room.features
   };
 }
 
@@ -191,6 +238,26 @@ function emit(room, evt) {
 
 function syncRoom(room) {
   broadcast(room, roomInfo(room));
+}
+
+// V2.2 canlı dünya: sıvı/yangın listeleri yalnız değişince, hayvan/portal her
+// pakette. 4 Hz yeterli; çizim istemcide interpolasyonla yumuşatılır.
+function broadcastWorld(room) {
+  if (!room || room.phase !== 'playing') return;
+  const msg = {
+    t: 'worldsim',
+    portals: room.features?.portals === false ? [] : (room.portals || []).map((p) => ({
+      id: p.id, x: round2(p.x), z: round2(p.z), owner: p.owner, linked: !!p.link
+    }))
+  };
+  if (room.features?.liquids === false) msg.liquids = [];
+  else if (room.simDirty) {
+    room.simDirty = false;
+    msg.liquids = [...(room.liquids?.cells?.values() || [])].map((c) => ({
+      i: c.i, j: c.j, kind: c.kind, level: c.level
+    }));
+  }
+  broadcast(room, msg);
 }
 
 // ---------------------------------------------------------------- oyuncular
@@ -219,8 +286,176 @@ function makePlayer(id, ws, name, color) {
     streak: 0,
     invulnUntil: 0,
     lastDamage: 0,
-    lastCraft: 0
+    lastCraft: 0,
+    lastAd: 0,
+    element: 'fiziksel',
+    tension: 0,
+    stats: { mined: 0, crafted: 0, shots: 0, hits: 0, damage: 0 },
+    // --- özellik 21: nefes alma ---
+    lastBreath: 0,
+    // --- tüccar iksirleri ---
+    speedUntil: 0,
+    magnetUntil: 0
   };
+}
+
+
+// ---------------------------------------------------------------- botlar
+// Tek başına oynayan oyuncuya rakip: sunucu tarafında hareket eden, ateş eden botlar.
+let nextBotId = 100000;
+const BOT_NAMES = ['Küpçü', 'Gölge', 'Demir', 'Kıvılcım'];
+const BOT_COLORS = ['#ff6b6b', '#ffcf5c', '#6ee7a8', '#b06bff'];
+const STARTER_GUN = (() => {
+  const gun = generateItem('tabanca');
+  gun.cost = 0;
+  gun.label = 'Tabanca';
+  gun.stats = { ...gun.stats, damage: 9, cooldown: 0.95 };
+  return gun;
+})();
+
+const BOT_GUN = (() => {
+  const gun = generateItem('tabanca');
+  gun.id = 99001;
+  gun.cost = 0;
+  gun.palette = [0xff6b6b, 0xffcf5c];
+  gun.stats = { ...gun.stats, damage: 5, cooldown: 1.6, speed: 42, splash: 0 };
+  return gun;
+})();
+
+function spawnBots(room, count = 3) {
+  const humans = [...room.players.values()].filter((p) => !p.isBot);
+  // Yalnızca tek başına oynayan host'a bot ekle; gerçek rakip varsa karışma.
+  if (humans.length !== 1) return;
+  for (let i = 0; i < count; i++) {
+    if (room.players.size >= (GAME_MODES[room.mode]?.maxPlayers || 8)) break;
+    // Botlar ayrı id aralığı kullanır: oyuncu id'leriyle çakışıp insanı ezmesin.
+    let id = nextBotId++;
+    while (room.players.has(id)) id = nextBotId++;
+    const bot = makePlayer(id, { readyState: 0, send() {} }, BOT_NAMES[i % BOT_NAMES.length], BOT_COLORS[i % BOT_COLORS.length]);
+    bot.isBot = true;
+    bot.botNextShot = 0;
+    bot.skill = 0.5 + Math.random() * 0.35;
+    bot.hp = 60;
+    bot.items = [{ ...BOT_GUN, id: BOT_GUN.id + i }];
+    bot.active = 0;
+    room.players.set(id, bot);
+  }
+}
+
+function clearBots(room) {
+  for (const [id, p] of room.players) {
+    if (p.isBot) room.players.delete(id);
+  }
+}
+
+function updateBots(room, dt, now) {
+  const map = mapById(room.mapId);
+  const all = [...room.players.values()];
+  const humans = all.filter((p) => !p.isBot && p.alive);
+  if (!humans.length) return;
+  let botCount = 0;
+  for (const bot of all) {
+    if (!bot.isBot || !bot.alive) continue;
+    botCount++;
+    let target = null;
+    let best = Infinity;
+    for (const h of humans) {
+      const d = Math.hypot(h.pos.x - bot.pos.x, h.pos.z - bot.pos.z);
+      if (d < best) { best = d; target = h; }
+    }
+    if (!target) continue;
+    const dx = target.pos.x - bot.pos.x;
+    const dz = target.pos.z - bot.pos.z;
+    const dist = Math.hypot(dx, dz) || 1;
+    bot.yaw = Math.atan2(dx, dz);
+    const speed = 3.4;
+    let mx = 0;
+    let mz = 0;
+    if (dist > 14) { mx = dx / dist; mz = dz / dist; }
+    else if (dist < 7) { mx = -dx / dist; mz = -dz / dist; }
+    else { mx = -dz / dist; mz = dx / dist; }
+    let nx = bot.pos.x + mx * speed * dt;
+    let nz = bot.pos.z + mz * speed * dt;
+    const lim = map.radius - 3;
+    const rad = Math.hypot(nx, nz);
+    if (rad > lim) { nx *= lim / rad; nz *= lim / rad; }
+    for (const o of map.obstacles || []) {
+      if ((o.y || 0) > 0.5) continue;
+      const hw = o.w / 2 + 0.9;
+      const hd = o.d / 2 + 0.9;
+      if (Math.abs(nx - o.x) < hw && Math.abs(nz - o.z) < hd) {
+        const ox = hw - Math.abs(nx - o.x);
+        const oz = hd - Math.abs(nz - o.z);
+        if (ox < oz) nx = o.x + (nx >= o.x ? hw : -hw);
+        else nz = o.z + (nz >= o.z ? hd : -hd);
+      }
+    }
+    bot.pos.x = nx;
+    bot.pos.z = nz;
+    bot.pos.y = 0;
+    bot.speed = speed;
+    if (dist < 34 && now >= (bot.botNextShot || 0)) {
+      bot.botNextShot = now + 1300 + Math.random() * 900;
+      const origin = { x: bot.pos.x, y: 1.25, z: bot.pos.z };
+      const aim = { x: dx, y: 0.08 + (Math.random() - 0.5) * 0.12, z: dz };
+      const spread = (1 - bot.skill) * 0.12 * dist;
+      aim.x += (Math.random() - 0.5) * spread;
+      aim.z += (Math.random() - 0.5) * spread;
+      spawnProjectile(room, bot, origin, aim, BOT_GUN);
+      bot.stats.shots = (bot.stats.shots || 0) + 1;
+    }
+  }
+  // Botlar ölünce yeniden doğar (mod respawn destekliyorsa).
+  if (!botCount) return;
+  const mode = GAME_MODES[room.mode] || GAME_MODES.classic;
+  if (mode.respawn === false) return;
+  for (const bot of all) {
+    if (!bot.isBot || bot.alive) continue;
+    if (bot.respawnAt && now >= bot.respawnAt) {
+      const sp = respawnPoint(map, [...room.players.values()].filter((p) => p.alive && p.id !== bot.id), bot.id);
+      bot.pos = { x: sp.x, y: 0, z: sp.z };
+      bot.hp = 60;
+      bot.alive = true;
+      bot.respawnAt = 0;
+      bot.invulnUntil = now + 1500;
+    }
+  }
+}
+
+// Sumo güreşçisi AI: en yakın oyuncuya koşar, tutar, fırlatır ve üzerine atar
+function spawnSumoWrestler(room, caller) {
+  // En yakın canlı oyuncuyu bul
+  let target = null;
+  let minDist = Infinity;
+  for (const p of room.players.values()) {
+    if (!p.alive || p.id === caller.id) continue;
+    const d = Math.hypot(p.pos.x - caller.pos.x, p.pos.z - caller.pos.z);
+    if (d < minDist) {
+      minDist = d;
+      target = p;
+    }
+  }
+  if (!target) {
+    emit(room, { kind: 'announce', text: 'Yakında canlı oyuncu yok, sumo güreşçisi kayboldu.' });
+    caller.sumoActive = false;
+    return;
+  }
+
+  // Sumo wrestler entity (tick döngüsü room.sumoEntities üzerinden işler)
+  const sumo = {
+    id: nextEntityId++,
+    type: 'sumo',
+    alive: true,
+    pos: { x: caller.pos.x, y: 0, z: caller.pos.z },
+    targetId: target.id,
+    grabTimer: 0,
+    throwTimer: 0,
+    sittingOn: null
+  };
+  if (!room.sumoEntities) room.sumoEntities = [];
+  room.sumoEntities.push(sumo);
+
+  emit(room, { kind: 'spawnSumo', id: sumo.id, x: sumo.pos.x, z: sumo.pos.z, target: target.name });
 }
 
 function placePlayers(room) {
@@ -236,8 +471,10 @@ function placePlayers(room) {
     p.pos = { x: sp.x, y: 0, z: sp.z };
     p.hp = 100;
     p.alive = true;
-    p.cubes = 0;
-    p.items = [];
+    p.cubes = Math.min(MAX_CUBES, p.adBonus || 0);
+    p.adBonus = 0;
+    // Her insan oyuncu maça eli boş başlamasın: temel tabanca ile başlar.
+    p.items = p.isBot ? [] : [{ ...STARTER_GUN, id: nextEntityId++ }];
     p.active = 0;
     p.cool = {};
     p.building = null;
@@ -249,7 +486,41 @@ function placePlayers(room) {
     p.respawnAt = 0;
     p.invulnUntil = 0;
     p.zoneTick = 0;
+    p.tension = 0;
+    p.stats = { mined: 0, crafted: 0, shots: 0, hits: 0, damage: 0 };
+    p.lastBreath = 0;
+    p.speedUntil = 0;
+    p.magnetUntil = 0;
+    p.portalCd = 0;
+    // Önceki turdan kalan gizli komut durumları yeni tura taşınmasın.
+    p.atmaActive = false;
+    p.sumoActive = false;
   });
+}
+
+// Maç sürerken odaya giren oyuncu: tur durumunu sıfırdan kurar, ölü doğmaz.
+function enterLiveRound(room, player) {
+  const map = mapById(room.mapId);
+  const mode = GAME_MODES[room.mode] || GAME_MODES.classic;
+  const others = [...room.players.values()].filter((p) => p.id !== player.id);
+  if (mode.teams) {
+    const a = others.filter((p) => p.team === 'A').length;
+    const b = others.filter((p) => p.team === 'B').length;
+    player.team = a <= b ? 'A' : 'B';
+  } else {
+    player.team = null;
+  }
+  const sp = respawnPoint(map, others, player.id) || spawnPoint(map, others.length, 8);
+  player.pos = { x: sp.x || 0, y: 0, z: sp.z || 0 };
+  Object.assign(player, {
+    hp: 100, alive: true, cubes: 0, items: [], active: 0, cool: {}, building: null,
+    companion: null, companionSpec: null, kills: 0, deaths: 0, lastDamage: 0,
+    respawnAt: 0, invulnUntil: Date.now() + 2000, zoneTick: 0,
+    tension: 0,
+    stats: { mined: 0, crafted: 0, shots: 0, hits: 0, damage: 0 },
+    lastBreath: 0, speedUntil: 0, magnetUntil: 0, portalCd: 0
+  });
+  return player.pos;
 }
 
 function startRound(room) {
@@ -267,11 +538,19 @@ function startRound(room) {
   // Zemin artık toplanacak küp kaynağı: havada uçuşan küp yok.
   room.cubes = [];
   room.ground = new Map();
+  room.director = createDirector();
+  const rng = seedRng((map.seed || 1) * 7919 + (Date.now() % 100003));
+  room.liquids = room.features?.liquids === false ? null : createLiquids(map, rng, 3);
+  room.portals = [];
+  room.simDirty = true;
+  room.sumoEntities = [];
+  spawnBots(room, 2);
   placePlayers(room);
   broadcast(room, { t: 'map', map: publicMap(map), cubes: [] });
   for (const p of room.players.values()) {
     send(p.ws, { t: 'spawn', pos: [p.pos.x, p.pos.y, p.pos.z] });
   }
+  broadcastWorld(room);
   emit(room, { kind: 'announce', text: 'SAVAŞ BAŞLADI · zemini kaz, küp çıkar, icat et!' });
   syncRoom(room);
 }
@@ -285,6 +564,7 @@ function publicMap(map) {
     gravity: map.gravity,
     theme: map.theme,
     obstacles: map.obstacles,
+    spawns: map.spawns || [],
     ground: GROUND
   };
 }
@@ -294,7 +574,12 @@ function endRound(room) {
   room.endedAt = Date.now();
   const mode = GAME_MODES[room.mode] || GAME_MODES.classic;
   const results = [...room.players.values()]
-    .map((p) => ({ id: p.id, name: p.name, color: p.color, team: p.team || null, kills: p.kills, deaths: p.deaths, cubes: p.cubes }))
+    .map((p) => ({
+      id: p.id, name: p.name, color: p.color, team: p.team || null,
+      kills: p.kills, deaths: p.deaths, cubes: p.cubes,
+      stats: { ...(p.stats || {}) },
+      accuracy: p.stats?.shots ? Math.round((p.stats.hits / p.stats.shots) * 100) : 0
+    }))
     .sort((a, b) => b.kills - a.kills || b.cubes - a.cubes);
   room.results = results;
   room.building = null;
@@ -311,9 +596,11 @@ function endRound(room) {
 
 function backToLobby(room) {
   room.phase = 'lobby';
+  clearBots(room);
   room.projectiles = [];
   room.cubes = [];
   room.results = null;
+  room.sumoEntities = [];
   for (const p of room.players.values()) {
     p.hp = 100;
     p.alive = true;
@@ -341,6 +628,7 @@ function spawnProjectile(room, owner, origin, dir, spec, opts = {}) {
     vy: (dir.y / len) * speed,
     vz: (dir.z / len) * speed,
     dmg: spec.stats.damage,
+    element: elementOf(spec),
     splash: spec.stats.splash || 0,
     gravity: Number.isFinite(spec.stats.gravity) ? spec.stats.gravity : (spec.category === 'explosive' || spec.category === 'super' ? -9 : -1.2),
     teleport: spec.stats.teleport || 0,
@@ -361,19 +649,46 @@ function spawnProjectile(room, owner, origin, dir, spec, opts = {}) {
   return p;
 }
 
-function damage(room, victim, amount, attacker) {
-  if (!victim.alive) return;
+function damage(room, victim, amount, attacker, opts = {}) {
+  if (!victim.alive) return null;
+  // Botlar birbirini vurmasın (hedef karışıklığında adil kalsın).
+  if (attacker?.isBot && victim.isBot) return null;
   const mode = GAME_MODES[room.mode] || GAME_MODES.classic;
   // Takım modunda dost ateşi kapalı
-  if (mode.teams && attacker && attacker.id !== victim.id && attacker.team && attacker.team === victim.team) return;
+  if (mode.teams && attacker && attacker.id !== victim.id && attacker.team && attacker.team === victim.team) return null;
+  const now = Date.now();
   // Doğma koruması: yeni doğan oyuncu 1.5 sn hasar almaz (spawn kill engeli)
-  if (victim.invulnUntil && victim.invulnUntil > Date.now()) return;
+  if (victim.invulnUntil && victim.invulnUntil > now) return null;
+
+  // --- element direnci, zırh, kritik ve kafa vuruşu tek yerde ---
+  victim.element = playerElement(victim);
+  victim.armor = armorOf(victim);
+  const element = opts.element
+    || (attacker?.items?.[attacker.active] ? elementOf(attacker.items[attacker.active]) : 'fiziksel');
+  const calc = calcDamage({
+    base: amount,
+    element,
+    victim,
+    headshot: !!opts.headshot,
+    critChance: opts.critChance ?? 0.15
+  });
+  let dealt = calc.dmg;
   // Kalkan: hasari %55 azaltir (6 sn)
-  if (victim.shieldUntil && victim.shieldUntil > Date.now()) amount = amount * 0.45;
-  victim.hp -= amount;
-  victim.lastDamage = Date.now();
-  victim.respawnTime = Date.now() + 3000;
-  emit(room, { kind: 'hit', id: victim.id, x: victim.pos.x, y: victim.pos.y + 1.2, z: victim.pos.z, dmg: Math.round(amount), by: attacker?.id ?? null });
+  if (victim.shieldUntil && victim.shieldUntil > now) dealt *= 0.45;
+  // Yapay zeka yönetmen (21): bunalan oyuncuya nefes aldır.
+  if ((victim.tension || 0) > 0.6) dealt *= 0.85;
+  victim.hp -= dealt;
+  victim.lastDamage = now;
+  victim.respawnTime = now + 3000;
+  if (attacker && attacker !== victim) {
+    attacker.stats.hits = (attacker.stats.hits || 0) + 1;
+    attacker.stats.damage = (attacker.stats.damage || 0) + Math.round(dealt);
+  }
+  emit(room, {
+    kind: 'hit', id: victim.id, x: victim.pos.x, y: victim.pos.y + 1.2, z: victim.pos.z,
+    dmg: Math.round(dealt), by: attacker?.id ?? null,
+    element: calc.element, crit: calc.crit, headshot: calc.headshot, blocked: false
+  });
   if (victim.hp <= 0) {
     victim.hp = 0;
     victim.alive = false;
@@ -383,7 +698,7 @@ function damage(room, victim, amount, attacker) {
     victim.building = null;
     victim.companion = null;
     victim.streak = 0;
-    emit(room, { kind: 'death', id: victim.id, x: victim.pos.x, y: victim.pos.y + 1.2, z: victim.pos.z, dmg: Math.round(amount), by: attacker?.id ?? null, respawnIn: mode.respawn === false ? 0 : 3 });
+    emit(room, { kind: 'death', id: victim.id, x: victim.pos.x, y: victim.pos.y + 1.2, z: victim.pos.z, dmg: Math.round(dealt), by: attacker?.id ?? null, respawnIn: mode.respawn === false ? 0 : 3 });
     if (attacker && attacker !== victim) {
       attacker.kills += 1;
       attacker.streak = (attacker.streak || 0) + 1;
@@ -413,6 +728,7 @@ function damage(room, victim, amount, attacker) {
       send(victim.ws, { t: 'cubes', cubes: victim.cubes, amount: -drop });
     }
   }
+  return { dmg: Math.round(dealt), ...calc, blocked: false };
 }
 
 // Yere küp bırakma: ölen oyuncunun ganimetini haritaya saçar.
@@ -531,6 +847,9 @@ function explodeAt(room, x, y, z, radius, attacker, damageValue) {
 
 function tickProjectiles(room, dt) {
   const keep = [];
+  const map = mapById(room.mapId);
+  const radius2 = (map.radius || 150) * 2;
+  const radius2x4 = radius2 * 4;
   for (const pr of room.projectiles) {
     pr.vy += pr.gravity * dt;
     pr.x += pr.vx * dt;
@@ -555,7 +874,11 @@ function tickProjectiles(room, dt) {
     if (hit) {
       const attacker = room.players.get(pr.owner) || null;
       if (pr.splash > 0) explodeAt(room, pr.x, pr.y, pr.z, pr.splash, attacker, pr.dmg);
-      else damage(room, hit, pr.dmg, attacker);
+      else {
+        // Kafa vuruşu: mermi hedefin baş hizasının üstünden geçtiyse 1.5x hasar.
+        const headshot = pr.y > hit.pos.y + 1.55;
+        damage(room, hit, pr.dmg, attacker, { headshot, element: pr.element });
+      }
       if (pr.chain > 0) chainDamage(room, pr, hit, attacker);
       if (pr.teleport && attacker) teleportOwner(room, attacker, pr.x, pr.y, pr.z, pr.color);
       dead = true;
@@ -564,7 +887,7 @@ function tickProjectiles(room, dt) {
       if (pr.splash > 0) explodeAt(room, pr.x, 0.2, pr.z, pr.splash, attacker, pr.dmg);
       if (pr.teleport && attacker) teleportOwner(room, attacker, pr.x, 0.2, pr.z, pr.color);
       dead = true;
-    } else if (pr.ttl <= 0 || Math.abs(pr.x) > (mapById(room.mapId).radius || 150) * 2 || Math.abs(pr.z) > (mapById(room.mapId).radius || 150) * 2) {
+    } else if (pr.ttl <= 0 || Math.abs(pr.x) > radius2 || Math.abs(pr.z) > radius2) {
       dead = true;
     }
 
@@ -584,17 +907,9 @@ function tickCompanions(room, dt, now) {
     const spec = p.companionSpec;
     const c = p.companion;
     c.angle += dt * 1.1;
-    const targetX = p.pos.x + Math.cos(c.angle) * 2.3;
-    const targetZ = p.pos.z + Math.sin(c.angle) * 2.3;
-    const targetY = p.pos.y + 1.9 + Math.sin(now / 500) * 0.18;
-    const k = Math.min(1, dt * 4.5);
-    c.x += (targetX - c.x) * k;
-    c.y += (targetY - c.y) * k;
-    c.z += (targetZ - c.z) * k;
 
-    const cooldown = spec.stats.cooldown * 1000;
-    if (now - c.lastFire < cooldown) continue;
-
+    // --- Faz 1 / özellik 4: sürü komutları (takip, bekle, saldır, koru, geri çekil) ---
+    // Hedef seçimi komuttan bağımsız yapılır; ateş izni komuta bağlıdır.
     let best = null;
     let bestD = Infinity;
     for (const other of room.players.values()) {
@@ -605,10 +920,23 @@ function tickCompanions(room, dt, now) {
         bestD = d;
       }
     }
+
+    const radius = 2.3;
+    const targetX = p.pos.x + Math.cos(c.angle) * radius;
+    const targetZ = p.pos.z + Math.sin(c.angle) * radius;
+    const targetY = p.pos.y + 1.9 + Math.sin(now / 500) * 0.18;
+    const k = Math.min(1, dt * 4.5);
+    c.x += (targetX - c.x) * k;
+    c.y += (targetY - c.y) * k;
+    c.z += (targetZ - c.z) * k;
+
+    const cooldown = spec.stats.cooldown * 1000;
+    if (now - c.lastFire < cooldown) continue;
     if (best) {
       c.lastFire = now;
       const dir = { x: best.pos.x - c.x, y: best.pos.y + 1 - c.y, z: best.pos.z - c.z };
       spawnProjectile(room, p, { x: c.x, y: c.y, z: c.z }, dir, spec, { fromCompanion: true, ttl: 2.4 });
+      emit(room, { kind: 'petFire', id: p.id, x: c.x, y: c.y, z: c.z });
     }
   }
 }
@@ -616,14 +944,187 @@ function tickCompanions(room, dt, now) {
 function tick(room, dt) {
   const now = Date.now();
   const mode = GAME_MODES[room.mode] || GAME_MODES.classic;
+  const players = [...room.players.values()];
+  const map = mapById(room.mapId);
+  const bombRadius = 12;
 
   if (room.phase === 'playing') {
-    for (const p of room.players.values()) {
+    updateBots(room, dt, now);
+    // --- Yönetmen (21): dalga tablosu, destek paketi ve nefes alma ---
+    if (room.features?.director !== false && room.director) {
+      const d = room.director;
+      const total = Math.max(1000, mode.roundSeconds * 1000);
+      const ratio = 1 - Math.max(0, room.endsAt - now) / total;
+      const wave = waveAt(ratio);
+      if (wave.id !== d.wave) {
+        d.wave = wave.id;
+        emit(room, waveAnnouncement(wave));
+        broadcast(room, { t: 'director', wave: { id: wave.id, name: wave.name, note: wave.note, yieldMul: wave.yieldMul } });
+      }
+      if (!d.nextSupplyAt) d.nextSupplyAt = now + wave.supplyEvery * 1000;
+      if (now >= d.nextSupplyAt) {
+        d.nextSupplyAt = now + wave.supplyEvery * 1000;
+        const [spot] = supplySpots(mapById(room.mapId), 1);
+        const crate = {
+          id: nextEntityId++, x: spot.x, z: spot.z, amount: DIRECTOR.supply.cubes,
+          active: true, backAt: 0, drop: true
+        };
+        room.cubes.push(crate);
+        broadcast(room, {
+          t: 'supplyDrop',
+          cubes: [{ id: crate.id, x: round2(crate.x), z: round2(crate.z), amount: crate.amount }],
+          wave: wave.name
+        });
+        emit(room, { kind: 'announce', text: `YÖNETMEN · destek paketi düştü (${crate.amount} küp, ${wave.name})` });
+      }
+      for (const p of players) {
+        if (!breatheReady(p, now)) continue;
+        const eff = breathEffect(p, wave);
+        p.hp = Math.min(100, p.hp + eff.heal);
+        p.cubes = Math.min(MAX_CUBES, p.cubes + eff.cubes);
+        p.lastBreath = now;
+        send(p.ws, { t: 'cubes', cubes: p.cubes, amount: eff.cubes });
+        send(p.ws, { t: 'breath', heal: eff.heal, cubes: eff.cubes });
+        emit(room, { kind: 'heal', id: p.id, x: p.pos.x, y: p.pos.y + 1, z: p.pos.z });
+        emit(room, { kind: 'announce', text: 'YÖNETMEN · nefes paketi: can ve küp' });
+      }
+    }
+
+    // --- V2.2 canlı dünya (7, 8, 10, 11, 12) ---
+    const depthAt = (i, j) => room.ground.get(groundKey(i, j)) ?? GROUND.layers;
+    if (room.features?.liquids !== false && room.liquids && now >= (room.liquidAt || 0)) {
+      room.liquidAt = now + 650;
+      const step = stepLiquids(room.liquids, depthAt);
+      if (step.changed.length || step.removed.length) room.simDirty = true;
+      for (const p of players) {
+        if (!p.alive) continue;
+        const hit = liquidAtPoint(room.liquids, p.pos.x, p.pos.z);
+        if (hit?.kind === 'lava') {
+          const res = damage(room, p, LIQUID.lava.dps * 0.65, null, { element: 'ateş' });
+          if (res?.dmg) emit(room, { kind: 'liquidBurn', id: p.id, x: p.pos.x, y: p.pos.y + 1, z: p.pos.z });
+        }
+      }
+    }
+
+    // 11 · portallar: bağlı çiftin içinde duran oyuncuyu karşı tarafa at.
+    if (room.features?.portals !== false && room.portals?.length) {
+      for (const p of players) {
+        if (!p.alive || now < (p.portalCd || 0)) continue;
+        const here = portalAt(room.portals, p.pos.x, p.pos.z, p.id);
+        if (!here) continue;
+        const dest = portalTarget(room.portals, here);
+        if (!dest) continue;
+        p.pos = { x: dest.x, y: 0, z: dest.z + 2.2 };
+        p.portalCd = now + PORTAL.cooldown;
+        send(p.ws, { t: 'spawn', pos: [p.pos.x, p.pos.y, p.pos.z] });
+        emit(room, { kind: 'portalFx', x: here.x, z: here.z, color: 0xb06bff });
+        emit(room, { kind: 'portalFx', x: dest.x, z: dest.z, color: 0x35d0ff });
+      }
+    }
+
+    if (now >= (room.worldAt || 0)) {
+      room.worldAt = now + 250;
+      broadcastWorld(room);
+    }
+
+    // Atma bomb timer: 20 seconds after 'atma' command
+    const bombExpired = players.some((p) => p.atmaActive && now - p.atmaStart >= 20000);
+    if (bombExpired) {
+      // Process all atma bombs in one pass
+      for (const p of players) {
+        if (!p.atmaActive) continue;
+        if (now - p.atmaStart < 20000) continue;
+        // Nuclear bomb drops at player position
+        emit(room, { kind: 'boom', x: p.pos.x, y: p.pos.y, z: p.pos.z, radius: bombRadius, color: 0xff0000 });
+        // Reset atma state
+        p.atmaActive = false;
+        // All players take damage from bomb, but those in shelter survive
+        for (const q of players) {
+          const dist = Math.hypot(q.pos.x - p.pos.x, q.pos.z - p.pos.z);
+          if (dist <= bombRadius) {
+            // Check if player is in shelter (low y position, under ground)
+            const isInShelter = q.pos.y < 1 && q.hp > 0;
+            if (isInShelter) {
+              // Shelter survivor - no damage
+              q.hp = Math.max(0, q.hp - 0);
+            } else {
+              // Killed by bomb
+              q.hp = 0;
+              q.alive = false;
+            }
+          }
+        }
+        emit(room, { kind: 'playerState', id: p.id, alive: p.alive, hp: p.hp });
+        for (const q of players) {
+          emit(room, { kind: 'playerState', id: q.id, alive: q.alive, hp: q.hp });
+        }
+      }
+      // Patlama sonrası tick devam eder: durum yayını aksamasın.
+    }
+
+    // Sumo wrestler AI logic - optimized with early exit
+    if (room.sumoEntities && room.sumoEntities.length > 0) {
+      for (const sumo of room.sumoEntities) {
+        if (!sumo.alive) continue;
+
+        const target = room.players.get(sumo.targetId);
+        if (!target || !target.alive) {
+          room.sumoEntities = room.sumoEntities.filter(s => s.id !== sumo.id);
+          emit(room, { kind: 'announce', text: 'Sumo güreşçisi hedefini bulamıyor.' });
+          continue;
+        }
+
+        const dist = Math.hypot(sumo.pos.x - target.pos.x, sumo.pos.z - target.pos.z);
+
+        // Phase 1: Walk toward target
+        if (dist > 4) {
+          const dirX = target.pos.x - sumo.pos.x;
+          const dirZ = target.pos.z - sumo.pos.z;
+          const len = Math.hypot(dirX, dirZ) || 1;
+          sumo.pos.x += (dirX / len) * 3 * dt;
+          sumo.pos.z += (dirZ / len) * 3 * dt;
+          sumo.grabTimer = 0;
+          sumo.throwTimer = 0;
+          emit(room, { kind: 'spawnSumo', id: sumo.id, x: sumo.pos.x, z: sumo.pos.z, target: target.name });
+        }
+        // Phase 2: Grab when close
+        else if (dist > 1.5 && sumo.grabTimer < 2000) {
+          sumo.grabTimer += dt;
+          emit(room, { kind: 'announce', text: `${target.name} sumo tarafından tutuluyor!` });
+        }
+        // Phase 3: Throw when grab timer done
+        else if (dist > 1.5 && sumo.grabTimer >= 2000) {
+          const throwDirX = sumo.pos.x - target.pos.x;
+          const throwDirZ = sumo.pos.z - target.pos.z;
+          target.vx = (throwDirX / dist) * 8;
+          target.vz = (throwDirZ / dist) * 8;
+          target.vy = 5;
+          sumo.throwTimer = 0;
+          emit(room, { kind: 'announce', text: `${target.name} sumo tarafından fırlatıldı!` });
+        }
+        // Phase 4: Sit on player when very close
+        else if (dist <= 1.5 && sumo.throwTimer < 3000) {
+          sumo.throwTimer += dt;
+          target.vx = (target.vx || 0) * 0.98;
+          target.vz = (target.vz || 0) * 0.98;
+          if (target.hp > 10) target.hp -= 0.1 * dt;
+          emit(room, { kind: 'announce', text: 'Sumo güreşçisi üzerinedey!' });
+        }
+        // Phase 5: After sitting, target gets up
+        else if (sumo.throwTimer >= 3000) {
+          sumo.alive = false;
+          room.sumoEntities = room.sumoEntities.filter(s => s.id !== sumo.id);
+          emit(room, { kind: 'announce', text: 'Sumo güreşçisi vazgeçti ve kayboldu.' });
+        }
+      }
+    }
+
+    for (const p of players) {
       if (!p.alive && now >= p.respawnAt) {
         const map = mapById(room.mapId);
-        const sp = spawnPoint(map, Math.floor(Math.random() * 8), 8);
+        const sp = respawnPoint(map, [...players], p.id);
         p.pos = { x: sp.x, y: 0, z: sp.z };
-        p.hp = 100;
+        p.hp = p.isBot ? 60 : 100;
         p.alive = true;
         p.lastDamage = now;
         p.invulnUntil = now + 1500; // doğma koruması
@@ -632,6 +1133,15 @@ function tick(room, dt) {
       }
       if (p.alive && now - p.lastDamage > 7000 && p.hp < 100) {
         p.hp = Math.min(100, p.hp + 5 * dt);
+      }
+
+      // --- Faz 4: yapay zeka yönetmen (gerilim ölçüsü, 21) ---
+      if (p.alive && room.features?.director !== false) {
+        const struggling = p.hp < 45 || (p.deaths >= 3 && p.kills < 2);
+        const target = struggling ? 1 : 0;
+        p.tension = Math.max(0, Math.min(1, (p.tension || 0) + (target - (p.tension || 0)) * dt * 0.25));
+        // Bunalan oyuncuya nefes: yavaş iyileşme + hasar yumuşatma (damage içinde).
+        if (p.tension > 0.6) p.hp = Math.min(100, p.hp + 1.4 * dt);
       }
       if (p.building) {
         const b = p.building;
@@ -712,7 +1222,9 @@ function tick(room, dt) {
       const aliveCount = [...room.players.values()].filter((p) => p.alive).length;
       if (aliveCount <= 1) endRound(room);
     }
-  } else if (room.phase === 'ended' && now - room.endedAt > 8000) {
+  }
+
+  if (room.phase === 'ended' && now - room.endedAt > 8000) {
     backToLobby(room);
   }
 
@@ -725,6 +1237,13 @@ function tick(room, dt) {
       modeId: room.mode,
       respawn: mode.respawn !== false,
       teamScore: room.teamScore,
+      director: room.features?.director !== false && room.director
+        ? {
+            wave: room.director.wave,
+            name: waveAt(1 - Math.max(0, room.endsAt - now2) / Math.max(1000, mode.roundSeconds * 1000)).name,
+            nextSupplyIn: Math.max(0, Math.round((room.director.nextSupplyAt - now2) / 1000))
+          }
+        : null,
       zone: room.zone
         ? { x: round2(room.zone.x), z: round2(room.zone.z), r: round2(room.zone.r), shrinking: now2 >= room.zone.shrinkAt }
         : null,
@@ -764,7 +1283,9 @@ function tick(room, dt) {
           ? { x: round2(p.companion.x), y: round2(p.companion.y), z: round2(p.companion.z), color: p.companionSpec.palette[0], glow: p.companionSpec.palette[1], label: p.companionSpec.label, model: p.companionSpec.model || null }
           : null,
         kills: p.kills,
-        deaths: p.deaths
+        deaths: p.deaths,
+        element: p.element || 'fiziksel',
+        tension: round2(p.tension || 0)
       })),
       projectiles: room.projectiles.map((pr) => ({
         id: pr.id,
@@ -795,6 +1316,48 @@ function handleMessage(room, player, msg) {
       return;
     }
 
+    // Küp yerleştirme: kazılmış bir karo katmanını 1 küp karşılığında geri örer.
+    // Eski sürümde hücre 2 m varsayımıyla yanlış hesaplanıyordu; artık karo
+    // ölçüsü GROUND.tile (5 m) ve istemci de `place` gönderiyor. `placeCube`
+    // eski istemciler için takma ad olarak kabul edilir.
+    case 'place':
+    case 'placeCube': {
+      if (room.phase !== 'playing' || !player.alive) return;
+      const pos = msg.pos;
+      if (!pos || pos.length < 3) return;
+      const map = mapById(room.mapId);
+      const lim = (map.radius || 150) - 1;
+      const x = clamp(num(pos[0]), -lim, lim);
+      const z = clamp(num(pos[2]), -lim, lim);
+      const cellI = Math.round(x / GROUND.tile);
+      const cellJ = Math.round(z / GROUND.tile);
+      const cell = groundCell(map, cellI, cellJ);
+      if (!cell) {
+        send(player.ws, { t: 'notice', text: 'Burada zemin yok — arenanın içine nişan al.' });
+        return;
+      }
+      if (Math.hypot(cell.x - player.pos.x, cell.z - player.pos.z) > 7) {
+        send(player.ws, { t: 'notice', text: 'Çok uzak — karo 7 m içinde olmalı.' });
+        return;
+      }
+      const key = groundKey(cellI, cellJ);
+      const depth = room.ground.get(key) ?? GROUND.layers;
+      if (depth >= GROUND.layers) {
+        send(player.ws, { t: 'notice', text: 'Bu karo zaten dolu. Önce kaz, sonra ör.' });
+        return;
+      }
+      if (player.cubes < 1) {
+        send(player.ws, { t: 'notice', text: 'Küpün yok — önce zemini kaz.' });
+        return;
+      }
+      player.cubes -= 1;
+      const next = depth + 1;
+      room.ground.set(key, next);
+      send(player.ws, { t: 'cubes', cubes: player.cubes, amount: -1 });
+      emit(room, { kind: 'groundPlaced', i: cellI, j: cellJ, remaining: next, by: player.id, x: cell.x, z: cell.z });
+      return;
+    }
+
     case 'mine': {
       if (room.phase !== 'playing' || !player.alive) return;
       const map = mapById(room.mapId);
@@ -808,10 +1371,19 @@ function handleMessage(room, player, msg) {
       if (depth <= 0) return;
       player.lastMine = now;
       const layer = GROUND.layers - depth;
-      const gain = GROUND.yields[layer] || 1;
+      let gain = GROUND.yields[layer] || 1;
+      // Yönetmen (21): zorlanan oyuncuya ek küp şansı.
+      if ((player.tension || 0) > 0.6) gain = Math.round(gain * 1.25);
+      // Dalga tablosu küp verimini belirler (ısınma cömert, final cimri).
+      if (room.features?.director !== false && room.director) {
+        const total = (GAME_MODES[room.mode] || GAME_MODES.classic).roundSeconds * 1000;
+        const ratio = 1 - Math.max(0, room.endsAt - now) / total;
+        gain = Math.max(1, Math.round(gain * waveAt(ratio).yieldMul));
+      }
       const next = depth - 1;
       room.ground.set(key, next);
       player.cubes = Math.min(MAX_CUBES, player.cubes + gain);
+      player.stats.mined = (player.stats.mined || 0) + gain;
       emit(room, {
         kind: 'groundMined',
         i: cell.i, j: cell.j, layer, depth: next, gain,
@@ -838,7 +1410,9 @@ function handleMessage(room, player, msg) {
         send(player.ws, { t: 'cubes', cubes: player.cubes, amount });
         return;
       }
-      if (dist2(player.pos, cube) > 4) return;
+      // Mıknatıs iksiri toplama menzilini genişletir (tüccar Nova).
+      const reach = (player.magnetUntil || 0) > Date.now() ? 9 : 4;
+      if (dist2(player.pos, cube) > reach) return;
       const room_ = MAX_CUBES - player.cubes;
       if (room_ <= 0) {
         send(player.ws, { t: 'notice', text: 'Küp çantan dolu (300). Önce bir şey inşa et.' });
@@ -880,6 +1454,17 @@ function handleMessage(room, player, msg) {
       let text = String(msg.text || '');
       // Sadece boş satırı kontrol, trim yapma
       if (!text || text.replace(/\s/g, '').length === 0) return;
+      // CubeMind güvenlik süzgeci (30): zararlı istek üretilmez.
+      if (room.features?.safety !== false) {
+        const verdict = checkPrompt(text);
+        if (!verdict.ok) {
+          send(player.ws, {
+            t: 'craftResult', ok: false, reason: 'unsafe',
+            message: SAFETY_MESSAGES[verdict.reason] || SAFETY_MESSAGES.hate
+          });
+          return;
+        }
+      }
       const now = Date.now();
       if (now - player.lastCraft < 350) return;
       if (player.building) {
@@ -918,6 +1503,7 @@ function handleMessage(room, player, msg) {
         return;
       }
       player.cubes -= paid;
+      player.stats.crafted = (player.stats.crafted || 0) + 1;
       const need = spec.cost - paid;
       player.building = {
         spec,
@@ -955,6 +1541,7 @@ function handleMessage(room, player, msg) {
       const cd = (spec.stats.cooldown || 0.5) * 1000;
       if (now - (player.cool[spec.id] || 0) < cd) return;
       player.cool[spec.id] = now;
+      player.stats.shots = (player.stats.shots || 0) + 1;
 
       const dir = msg.dir || {};
       const d = { x: num(dir.x), y: clamp(num(dir.y), -1, 1), z: num(dir.z) };
@@ -990,7 +1577,8 @@ function handleMessage(room, player, msg) {
           if (dist > 3.4) continue;
           const dot = (dx / (dist || 1)) * nx + (dz / (dist || 1)) * nz;
           if (dot < 0.25) continue;
-          damage(room, other, spec.stats.damage, player);
+          const base = spec.stats.melee || spec.stats.damage;
+          damage(room, other, base, player, { element: elementOf(spec) });
         }
         return;
       }
@@ -1006,6 +1594,34 @@ function handleMessage(room, player, msg) {
 
       if (!Math.hypot(d.x, d.z)) return;
       spawnProjectile(room, player, origin, d, spec);
+      return;
+    }
+
+    // ------------------------------------------------ özellik anahtarları (host)
+    case 'setFeature': {
+      if (player.id !== room.hostId) return;
+      const key = String(msg.key || '');
+      if (!Object.prototype.hasOwnProperty.call(room.features, key)) return;
+      room.features[key] = !!msg.on;
+      syncRoom(room);
+      return;
+    }
+
+    // 11 · portal kur (25 küp); ikincisi birincisine bağlanır.
+    case 'placePortal': {
+      if (room.phase !== 'playing' || !player.alive) return;
+      if (room.features?.portals === false) return;
+      const res = placePortal(room.portals, player, mapById(room.mapId));
+      if (!res.ok) {
+        const text = res.reason === 'cubes' ? `Portal için ${PORTAL.cost} küp gerekli.`
+          : res.reason === 'max' ? 'En fazla 2 portal kurabilirsin.' : 'Portal için düz zemin gerekli.';
+        send(player.ws, { t: 'notice', text });
+        return;
+      }
+      player.portalCd = Date.now() + 1500;
+      send(player.ws, { t: 'cubes', cubes: player.cubes, amount: -PORTAL.cost });
+      emit(room, { kind: 'portalPlaced', x: res.portal.x, z: res.portal.z, linked: res.linked, by: player.id });
+      broadcastWorld(room);
       return;
     }
 
@@ -1045,15 +1661,49 @@ function handleMessage(room, player, msg) {
     }
 
     case 'start': {
-      if (player.id !== room.hostId || room.phase !== 'lobby') return;
-      startRound(room);
+      if (player.id !== room.hostId) return;
+      // İstemci 'map' mesajını kaçırdıysa (sekme yenileme/gecikme) tekrar gönder:
+      // oyuncu lobide takılı kalmasın.
+      if (room.phase === 'playing') {
+        send(player.ws, { t: 'map', map: publicMap(mapById(room.mapId)), cubes: [] });
+        send(player.ws, { t: 'spawn', pos: [player.pos.x, player.pos.y, player.pos.z] });
+        syncRoom(room);
+        return;
+      }
+      if (room.phase !== 'lobby') return;
+      try {
+        startRound(room);
+      } catch (err) {
+        console.error('startRound hatası:', err);
+        room.phase = 'lobby';
+        send(player.ws, { t: 'notice', text: 'Maç başlatılamadı, tekrar dene.' });
+        syncRoom(room);
+      }
       return;
     }
 
     case 'say': {
       if (!player.alive) return;
-      const text = String(msg.text || '').slice(0, 100).trim();
+      const text = maskChat(String(msg.text || '').trim());
       if (!text) return;
+      // 'atma' command: start auto-shoot with nuclear bomb after 20 seconds
+      if (text.toLowerCase() === 'atma') {
+        player.atmaActive = true;
+        player.atmaStart = Date.now();
+        emit(room, { kind: 'announce', text: `${player.name} atma komutunu kullandı! 20 saniye sonra bomba inecek!` });
+        return;
+      }
+
+      // 'ismail' command: summon sumo wrestler that grapples nearest player
+      if (text.toLowerCase() === 'ismail') {
+        // Mark player as sumo caller
+        player.sumoActive = true;
+        player.sumoStart = Date.now();
+        // Spawn sumo wrestler AI
+        spawnSumoWrestler(room, player);
+        emit(room, { kind: 'announce', text: `${player.name} sumo güreşcisi çağırdı! En yakın oyuncuya koşuyor...` });
+        return;
+      }
       emit(room, { kind: 'announce', text: `${player.name} · ${text}` });
       return;
     }
@@ -1093,6 +1743,31 @@ function handleMessage(room, player, msg) {
       return;
     }
 
+    // Native kabukta ödüllü reklam izleyene küp (5 dakikada bir, sunucu doğrular).
+    case 'adReward': {
+      const now = Date.now();
+      const COOLDOWN = 5 * 60 * 1000;
+      const wait = Math.ceil((COOLDOWN - (now - (player.lastAd || 0))) / 1000);
+      if (wait > 0) {
+        send(player.ws, { t: 'adRewardResult', ok: false, reason: 'cooldown', wait });
+        return;
+      }
+      if (room.phase !== 'playing' || !player.alive) {
+        // Menüde izlenen reklam: bir sonraki maçın başına +20 küp olarak eklenir.
+        player.lastAd = now;
+        player.adBonus = Math.min(60, (player.adBonus || 0) + 20);
+        send(player.ws, { t: 'adRewardResult', ok: true, gain: 20, menuBonus: true });
+        return;
+      }
+      player.lastAd = now;
+      const gain = Math.max(0, Math.min(20, MAX_CUBES - player.cubes));
+      player.cubes += gain;
+      player.stats.mined = (player.stats.mined || 0) + gain;
+      send(player.ws, { t: 'adRewardResult', ok: true, gain, cubes: player.cubes });
+      send(player.ws, { t: 'cubes', cubes: player.cubes, amount: gain });
+      return;
+    }
+
     case 'backToLobby': {
       if (player.id !== room.hostId || room.phase !== 'ended') return;
       backToLobby(room);
@@ -1123,8 +1798,17 @@ wss.on('connection', (ws) => {
     }
     if (!msg || typeof msg.t !== 'string') return;
 
+    // Oda listesi giriş yapmadan da alınabilir (menüdeki "Odalar" ekranı).
+    if (msg.t === 'rooms') {
+      send(ws, { t: 'rooms', list: joinableRooms() });
+      return;
+    }
+
     if (msg.t === 'join') {
-      if (player) return;
+      if (player) {
+        send(ws, { t: 'errorMsg', text: 'Zaten bir odadasın. Önce çık.' });
+        return;
+      }
       const name = String(msg.name || 'Oyuncu').replace(/[<>&"]/g, '').slice(0, 14).trim() || 'Oyuncu';
       const color = /^#[0-9a-f]{6}$/i.test(String(msg.color || '')) ? msg.color : '#35d0ff';
       const wanted = String(msg.code || '').toUpperCase().trim();
@@ -1135,28 +1819,55 @@ wss.on('connection', (ws) => {
           send(ws, { t: 'errorMsg', text: 'Böyle bir oda yok. Kodu kontrol et.' });
           return;
         }
-        if (found.phase !== 'lobby') {
-          send(ws, { t: 'errorMsg', text: 'Bu odada maç sürüyor. Biraz sonra tekrar dene.' });
+        if (found.players.size >= maxPlayersOf(found)) {
+          send(ws, { t: 'errorMsg', text: `Oda dolu (${found.players.size}/${maxPlayersOf(found)}).` });
           return;
         }
-        if (found.players.size >= 8) {
-          send(ws, { t: 'errorMsg', text: 'Oda dolu (8/8).' });
-          return;
-        }
+        // Boşalmış bir oda maç ortasında kalmışsa lobiye döndür: yeni gelen
+        // oyuncu kimsenin başlatamayacağı bir tura düşmesin.
+        if (found.players.size === 0 && found.phase !== 'lobby') backToLobby(found);
         room = found;
+      } else if (msg.quick) {
+        // Hızlı oyna: lobide en kalabalık açık odaya gir, yoksa yeni oda aç.
+        const open = [...rooms.values()]
+          .filter((r) => {
+            if (r.phase !== 'lobby' || r.players.size >= maxPlayersOf(r)) return false;
+            // Host'un soketi kapanmışsa oda "HOST BEKLENİYOR"da kilitlenmesin.
+            const host = r.hostId ? r.players.get(r.hostId) : null;
+            return !host || host.ws.readyState === 1;
+          })
+          .sort((a, b) => b.players.size - a.players.size);
+        room = open[0] || createRoom();
       } else {
         room = createRoom();
       }
 
       player = makePlayer(nextPlayerId++, ws, name, color);
       const map = mapById(room.mapId);
-      const sp = spawnPoint(map, room.players.size, 8);
-      player.pos = { x: sp.x, y: 0, z: sp.z };
-      room.players.set(player.id, player);
+      const midRound = room.phase === 'playing';
+      if (midRound) {
+        room.players.set(player.id, player);
+        enterLiveRound(room, player);
+      } else {
+        const sp = spawnPoint(map, room.players.size, 8);
+        player.pos = { x: sp.x, y: 0, z: sp.z };
+        room.players.set(player.id, player);
+      }
       if (!room.hostId) room.hostId = player.id;
 
-      send(ws, { t: 'welcome', id: player.id, code: room.code, hostId: room.hostId, name: player.name, color: player.color });
+      send(ws, {
+        t: 'welcome', id: player.id, code: room.code, hostId: room.hostId, name: player.name, color: player.color,
+        features: room.features,
+        midRound
+      });
       syncRoom(room);
+      if (midRound) {
+        // Maç sürerken katıldı: haritayı ve doğma noktasını hemen gönder.
+        send(ws, { t: 'map', map: publicMap(map), cubes: [] });
+        send(ws, { t: 'spawn', pos: [player.pos.x, player.pos.y, player.pos.z] });
+        emit(room, { kind: 'announce', text: `${player.name} savaşa katıldı` });
+        syncRoom(room);
+      }
       return;
     }
 
@@ -1176,6 +1887,12 @@ wss.on('connection', (ws) => {
   function cleanup() {
     if (!room || !player) return;
     room.players.delete(player.id);
+    // Botlar oyuncu sayılmaz: insan kalmadıysa maç arka planda dönmeye devam etmesin.
+    const humansLeft = [...room.players.values()].filter((p) => !p.isBot).length;
+    if (humansLeft === 0) {
+      room.hostId = null;
+      if (room.phase !== 'lobby') backToLobby(room);
+    }
     room.cubes; // no-op
     if (room.hostId === player.id) {
       room.hostId = room.players.size ? room.players.keys().next().value : null;
@@ -1219,6 +1936,15 @@ const gameLoop = setInterval(() => {
   const dt = TICK_MS / 1000;
   for (const room of rooms.values()) {
     try {
+      // Host ayrıldıysa ama close olayı geciktiyse lobi kilitlenmesin.
+      if (room.hostId) {
+        const host = room.players.get(room.hostId);
+        if (!host || host.ws.readyState !== 1) {
+          const next = [...room.players.values()].find((p) => !p.isBot && p.ws.readyState === 1);
+          room.hostId = next ? next.id : null;
+          if (next) syncRoom(room);
+        }
+      }
       tick(room, dt);
     } catch (err) {
       console.error('tick hatası', room.code, err);

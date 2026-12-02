@@ -3,6 +3,27 @@
 Tüm önemli değişiklikler burada. Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/),
 sürümleme: [SemVer](https://semver.org/lang/tr/).
 
+## [1.8.0] — 2026-11-30
+
+### Eklenenler
+- **Açık oda listesi ve hızlı eşleşme**: menüde “⚡ HIZLI OYNA” en kalabalık
+  lobi odasına girer (yoksa oda açar), “🌐 ODALAR” ekranı açık odaları kod,
+  mod, harita, doluluk ve durumla listeler; 4 sn'de bir tazelenir. Herkes kendi
+  odasında oynar, isteyen koda tıklayıp arkadaşına katılır.
+- **Maç ortası katılma**: maç sürerken koda/odaya giren oyuncu beklemeden
+  doğar (`enterLiveRound`), harita + doğma noktası gönderilir, takım modunda
+  takımı dengelenir.
+- **Ödüllü reklam düğmesi** (`#adBtn`): yalnız native (APK) kabukta görünür,
+  ödüllü video izlenince sunucudan +20 küp (`adReward`, 5 dk bekleme).
+
+### Düzeltmeler
+- Boşalmış ama turu süren oda listeleniyordu; katılan oyuncu kimsenin
+  başlatamayacağı bir tura düşüyordu. Oda artık lobiye dönüyor (`backToLobby`).
+- Oda doluluk sınırı sabit 8 yerine modun `maxPlayers` değeri (Survival 6,
+  Battle Royale 10).
+- Lobi “oyuncular” sayacı modun gerçek üst sınırını gösteriyor.
+- Aynı bağlantıdan ikinci `join` sessizce yutulmuyor, hata mesajı dönüyor.
+
 ## [1.7.0] — 2026-11-26
 
 ### Eklenenler

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+      content="width=device-width, initial-scale=1, maximum-scale=2, user-scalable=yes, viewport-fit=cover"
     />
     <meta name="theme-color" content="#060a16" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -14,6 +14,8 @@
     />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="apple-touch-icon" href="/icon.svg" />
     <title>CubeWar — Kaz · Yaz · Dönüştür</title>
     <link rel="stylesheet" href="/css/style.css" />
     <script type="importmap">
@@ -23,20 +25,57 @@
   <body>
     <canvas id="scene"></canvas>
 
+    <!-- ============================= AÇILIŞ: YÜKLENİYOR ============================= -->
+    <section id="splash" class="screen splash">
+      <div class="splash-photo" aria-hidden="true"></div>
+      <div class="splash-scrim" aria-hidden="true"></div>
+      <div class="splash-inner">
+        <div class="splash-brand">
+          <div class="logo-cube splash-logo"><i></i><i></i><i></i></div>
+          <div class="splash-word">CUBE<span>WAR</span></div>
+        </div>
+        <div class="splash-load">
+          <div class="splash-load-row">
+            <span class="splash-load-text">OYUN YÜKLENİYOR</span>
+            <span class="splash-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          </div>
+          <div class="splash-bar" aria-hidden="true"><i></i></div>
+        </div>
+        <p class="splash-tap">Ekranın herhangi bir yerine bas</p>
+      </div>
+    </section>
+
+    <!-- ============================= SEÇİM: PCYA DA TELEFONA ============================= -->
+    <section id="platformSelect" class="screen hidden">
+      <div class="platform-inner">
+        <div class="hero">
+          <div class="logo-cube"><i></i><i></i><i></i></div>
+          <h1>CUBE<span>WAR</span></h1>
+          <p class="tagline">Kaz · Yaz · Dönüştür</p>
+        </div>
+
+        <div class="platform-choice">
+          <h2>Cihaz Türü</h2>
+          <p>Oynadığınız cihaz hangisi?</p>
+          <p class="hint">• PC: Klavye & mouse · • Telefon: Dokunmatik</p>
+          <button class="btn primary big" data-platform="pc">PC</button>
+          <button class="btn primary big" data-platform="mobile">Telefon</button>
+        </div>
+
+      </div>
+    </section>
+
     <!-- ============================= MENÜ ============================= -->
-    <section id="menu" class="screen">
+    <section id="menu" class="screen hidden">
       <div class="menu-inner">
         <div class="hero">
           <div class="hero-glow"></div>
           <div class="logo-cube"><i></i><i></i><i></i></div>
           <h1>CUBE<span>WAR</span></h1>
           <p class="tagline">Kaz · Yaz · Dönüştür</p>
-          <div class="menu-stats">
-            <span class="stat-chip cyan"><b>CubeMind</b>10.000 kelime</span>
-            <span class="stat-chip gold"><b>4 slot</b>silah envanteri</span>
-            <span class="stat-chip magenta"><b>3 arena</b>neon · dune · ice</span>
-          </div>
         </div>
+
+        
 
         <div class="card id-card">
           <div class="id-top">
@@ -58,7 +97,13 @@
             </div>
           </div>
 
-          <button class="btn primary block big" id="createBtn">ODA OLUŞTUR</button>
+          <button class="btn primary block big" id="quickBtn">⚡ HIZLI OYNA</button>
+          <div class="lobby-actions">
+            <button class="btn" id="roomsBtn">🌐 ODALAR</button>
+            <button class="btn" id="createBtn">ODA OLUŞTUR</button>
+          </div>
+
+          <button class="btn ad-menu-btn block" id="menuAdBtn" type="button">▶ REKLAM İZLE · +20 KÜP</button>
 
           <div class="join-row">
             <input
@@ -86,7 +131,22 @@
 
         <div class="menu-foot">
           <button class="btn ghost small" id="openSettingsBtn">⚙ Ayarlar</button>
-          <span class="build-badge">v1.7 · CUBEMIND</span>
+          <span class="build-badge">v1.9.4 · CUBEMIND</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================= ODALAR (online) ============================= -->
+    <section id="roomBrowser" class="screen hidden">
+      <div class="lobby-inner">
+        <header class="lobby-head">
+          <button class="btn ghost small" id="closeRoomsBtn">← Geri</button>
+          <div class="room-code">AÇIK ODALAR</div>
+          <button class="btn ghost small" id="refreshRoomsBtn">Yenile</button>
+        </header>
+        <div class="lobby-body">
+          <p class="hintline">Aynı odaya giren herkes aynı arenada oynar. Maç süren odaya katılırsan hemen doğarsın.</p>
+          <div class="room-list" id="roomList"><p class="hintline">Odalar yükleniyor…</p></div>
         </div>
       </div>
     </section>
@@ -101,6 +161,15 @@
 
         <div class="settings-body">
           <p class="settings-hint settings-live" id="settingsContextHint"></p>
+          <div class="settings-section">
+            <h3>Oynadığın cihaz</h3>
+            <p class="settings-hint">PC: klavye & mouse, dokunmatik butonlar gizlenir · Telefon: ekran joystick'i ve tuşlar açılır.</p>
+            <div class="seg" id="deviceSeg">
+              <button type="button" data-device="pc">PC</button>
+              <button type="button" data-device="mobile">Telefon</button>
+            </div>
+          </div>
+
           <div class="settings-section">
             <h3>Grafik kalitesi</h3>
             <p class="settings-hint">Düşük pil dostu · Yüksek keskin gölgeler (cihazı yorar)</p>
@@ -157,6 +226,101 @@
             </div>
 
             <button class="btn ghost small" id="resetButtonsBtn" type="button">Butonları sıfırla</button>
+
+            <h4>Tuş ataması (reassign)</h4>
+            <p class="settings-hint">Her tuşu yeni bir anahtarla eşle:</p>
+            <div class="btn-row" id="btnMapJump">
+              <span>Zıpla:</span> <input type="text" id="jumpKeyInput" maxlength="10" placeholder="Space" value="Space" />
+            </div>
+            <div class="btn-row" id="btnMapCrouch">
+              <span>Çömel:</span> <input type="text" id="crouchKeyInput" maxlength="10" placeholder="Control" value="ControlLeft" />
+            </div>
+            <div class="btn-row" id="btnMapDash">
+              <span>Dash:</span> <input type="text" id="dashKeyInput" maxlength="10" placeholder="Shift" value="ShiftLeft" />
+            </div>
+            <div class="btn-row" id="btnMapFire">
+              <span>Ateş:</span> <input type="text" id="fireKeyInput" maxlength="10" placeholder="Mouse0" value="Mouse0" />
+            </div>
+            <div class="btn-row" id="btnMapPickup">
+              <span>Küp:</span> <input type="text" id="pickupKeyInput" maxlength="10" placeholder="E" value="KeyE" />
+            </div>
+            <button class="btn ghost small" id="saveBtnMap">Atamayı kaydet</button>
+          </div>
+
+          <div class="settings-section">
+            <h3>Savaş derinliği (v2)</h3>
+            <p class="settings-hint">Kapattığın sistemler oyun içinde de devre dışı kalır. Düşük grafikte ağır olanlar otomatik kapanır.</p>
+            <div class="opt-row">
+              <div><h3>Hasar sayıları</h3><p class="settings-hint">Kritik, kafa ve element renkleri</p></div>
+              <button class="toggle" id="featDmgToggle" role="switch" aria-checked="true"><i></i></button>
+            </div>
+            <div class="opt-row">
+              <div><h3>Yapay zeka yönetmen</h3><p class="settings-hint">Zorlanana nefes, rahat oynayana baskı</p></div>
+              <button class="toggle" id="featDirectorToggle" role="switch" aria-checked="true"><i></i></button>
+            </div>
+            <div class="opt-row">
+              <div><h3>Mini harita</h3><p class="settings-hint">Sağ üstte oyuncular, küpler ve güvenli alan (M)</p></div>
+              <button class="toggle" id="minimapToggle" role="switch" aria-checked="true"><i></i></button>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <h3>Canlı dünya (v2.2)</h3>
+            <div class="opt-row">
+              <div><h3>Nişan yardımı</h3><p class="settings-hint">Yumuşak hedef çekimi; düşük grafikte kapalı (5)</p></div>
+              <button class="toggle" id="aimToggle" role="switch" aria-checked="true"><i></i></button>
+            </div>
+            <label class="range-row" for="aimProfileSel">
+              <span>Kontrol profili</span>
+              <select id="aimProfileSel" style="flex:1;min-width:120px;background:#111a2b;color:#e8eefc;border:1px solid #2a3a55;border-radius:8px;padding:6px">
+                <option value="starter">Başlangıç</option>
+                <option value="pro">Pro</option>
+                <option value="onehand">Tek el</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="settings-section">
+            <h3>Ses</h3>
+            <p class="settings-hint">Tüm oyun efektlerinin ana ses seviyesi</p>
+            <label class="range-row" for="mixRange">
+              <span>Ses</span>
+              <input id="mixRange" type="range" min="0" max="100" step="5" value="80" />
+              <b id="mixVal">80%</b>
+            </label>
+          </div>
+
+          <div class="settings-section hidden" id="serverSection">
+            <h3>Sunucu adresi</h3>
+            <p class="settings-hint">Uygulama sürümünde (APK / Windows) hangi oyun sunucusuna bağlanacağını buradan seçersin. Kaydettikten sonra oyun yeniden başlar.</p>
+            <div class="join-row">
+              <input
+                id="serverInput"
+                placeholder="https://sunucun.example.com"
+                autocomplete="off"
+                spellcheck="false"
+                inputmode="url"
+              />
+              <button class="btn" id="serverApplyBtn">BAĞLAN</button>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <h3>Güvenlik ve gizlilik</h3>
+            <p class="settings-hint">Sohbet süzgeci ve yapay zeka istek süzgeci sunucuda çalışır. Kişisel veri toplanmaz; ilerleme yalnızca bu cihazda saklanır.</p>
+            <div class="opt-row">
+              <div><h3>Oyun süresi hatırlatıcısı</h3><p class="settings-hint">45 dakikada bir mola hatırlatır</p></div>
+              <button class="toggle" id="playtimeToggle" role="switch" aria-checked="true"><i></i></button>
+            </div>
+            <div class="opt-row">
+              <div><h3>Ebeveyn modu</h3><p class="settings-hint">Sohbeti kapatır, zararlı üretim isteklerini reddeder</p></div>
+              <button class="toggle" id="parentToggle" role="switch" aria-checked="false"><i></i></button>
+            </div>
+            <div class="opt-row">
+              <div><h3>Bildirimler</h3><p class="settings-hint">Görev/maç bildirimi — 22:00–08:00 sessiz saatlerde gönderilmez</p></div>
+              <button class="toggle" id="notifyToggle" role="switch" aria-checked="false"><i></i></button>
+            </div>
+            <p class="settings-hint"><a href="privacy.html" target="_blank" rel="noopener">Gizlilik ve güvenlik notu (13+ / ebeveyn özeti)</a></p>
           </div>
         </div>
 
@@ -186,10 +350,10 @@
           <div class="map-list" id="mapList"></div>
 
           <div class="mode-selector-mobile" id="lobbyModeSelector">
-            <button class="mode-btn" data-mode="classic" title="Klasik · yeniden doğma açık" aria-label="Klasik">K</button>
-            <button class="mode-btn" data-mode="survival" title="Survival · yeniden doğma yok, son kalan kazanır" aria-label="Survival">S</button>
-            <button class="mode-btn" data-mode="team" title="Takım · A/B, dost ateşi kapalı, 30 kill" aria-label="Takım">T</button>
-            <button class="mode-btn" data-mode="battleroyale" title="Battle Royale · daralan güvenli alan" aria-label="Battle Royale">B</button>
+            <button class="mode-btn" data-mode="classic" title="Klasik · yeniden doğma açık" aria-label="Klasik">KLASİK</button>
+            <button class="mode-btn" data-mode="survival" title="Survival · yeniden doğma yok, son kalan kazanır" aria-label="Survival">SURVIVAL</button>
+            <button class="mode-btn" data-mode="team" title="Takım · A/B, dost ateşi kapalı, 30 kill" aria-label="Takım">TAKIM</button>
+            <button class="mode-btn" data-mode="battleroyale" title="Battle Royale · daralan güvenli alan" aria-label="Battle Royale">BR</button>
           </div>
 
           <button class="btn primary block big" id="startBtn">SAVAŞI BAŞLAT</button>
@@ -223,6 +387,8 @@
 
       <div class="killfeed" id="killfeed"></div>
 
+      <button class="ad-chip hidden" id="adBtn" type="button" title="Ödüllü reklam izle, küp kazan">▶ REKLAM İZLE · +20 KÜP</button>
+
       <div class="inv" id="inv"></div>
 
       <div class="pickup-hint hidden" id="pickupHint">Zemin hazır — KAZ</div>
@@ -232,7 +398,7 @@
           <input
             id="craftInput"
             maxlength="4000"
-            placeholder="Ne inşa edelim? (trex, luffy, buz kılıcı, bomba…)"
+            placeholder="Ne yazarsan gerçek olur: ejderha, uzay gemisi, taç, pizza…"
             autocomplete="off"
             spellcheck="false"
           />
@@ -259,18 +425,33 @@
           <div class="knob" id="knob"></div>
         </div>
         <div class="actions">
-          <button class="btn round small" data-act="crouch" title="Çömel / kay" aria-label="Çömel">⬇</button>
-          <button class="btn round small" data-act="dash" title="Atıl" aria-label="Atıl">⚡</button>
+          <button class="btn round small" data-act="crouch" title="Çömel / kay" aria-label="Çömel">ÇÖM</button>
+          <button class="btn round small" data-act="dash" title="Atıl" aria-label="Atıl">ATIL</button>
           <button class="btn round small" data-act="pickup">KAZ</button>
           <button class="btn round" data-act="jump">ZIPLA</button>
           <button class="btn round fire" data-act="fire">ATEŞ</button>
+          <button class="btn round" data-act="placeCube" title="Küp yerleştir" aria-label="Küp yerleştir">KÜP</button>
         </div>
       </div>
 
-      <div class="desk-hint">Sol tık ateş · Sağ tık nişan · WASD hareket · Boşluk zıpla (havada tut = jetpack) · Shift koş · Çift Shift atıl · Ctrl/C çömel (koşarken kay) · E kaz · T/Enter sohbet · V konuş · O ayarlar · 1-4 slot · ESC fareyi bırak</div>
+      <div class="desk-hint">Sol tık ateş · Sağ tık nişan · WASD hareket · Boşluk zıpla (havada tut = jetpack) · Shift koş · Çift Shift atıl · Ctrl/C çömel (koşarken kay) · E kaz · T/Enter sohbet · R küp ör · M mini harita · V konuş · O ayarlar · 1-4 slot · ESC fareyi bırak</div>
+    </div>
+
+    <div id="adOverlay" class="ad-overlay hidden" role="dialog" aria-modal="true" aria-label="Reklam">
+      <div class="ad-box">
+        <div class="ad-tag">REKLAM</div>
+        <div class="ad-art"><span>🧊</span><b>CUBEWAR</b><small>Kaz · Yaz · Dönüştür</small></div>
+        <p class="ad-copy">Reklamı sonuna kadar izle, bir sonraki maça <b>+20 küp</b> ile başla.</p>
+        <div class="ad-progress"><i id="adBar"></i></div>
+        <button class="btn primary block" id="adFinishBtn" type="button" disabled>Reklamı Bitir (5)</button>
+        <button class="btn ghost small block" id="adCloseBtn" type="button">✕ Kapat (reklam yeniden başlar)</button>
+      </div>
     </div>
 
     <!-- ============================= KATMANLAR ============================= -->
+    <!-- ============================= SAVAŞ EKLERİ (v2) ============================= -->
+
+
     <div id="overlay" class="hidden">
       <div class="overlay-card" id="overlayCard"></div>
     </div>
