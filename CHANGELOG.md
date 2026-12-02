@@ -3,6 +3,14 @@
 Tüm önemli değişiklikler burada. Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/),
 sürümleme: [SemVer](https://semver.org/lang/tr/).
 
+## [1.9.17] — 2026-12-02
+
+### Değişiklik
+- **Reklamlar şimdilik kapatıldı** (`ads.js` içinde `ADS_ENABLED = false`).
+  Ödeme/vergi bilgisi olmadığı için AdMob yayına alınmıyor. Kapalıyken hiçbir
+  reklam isteği atılmaz, menüdeki ve HUD'daki “reklam izle” düğmeleri görünmez;
+  oyunun kalanı aynen çalışır. Yayına açmak için tek satır: `ADS_ENABLED = true`.
+
 ## [1.9.16] — 2026-12-02
 
 ### Düzeltmeler

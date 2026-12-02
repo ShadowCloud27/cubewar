@@ -6,6 +6,11 @@
 //
 // AdMob panelinden üretim kimliklerini alınca PROD.interstitial'i doldur;
 // boşken Google'ın test reklamları gösterilir (Play'e yüklemeden önce doldur).
+// Ana anahtar: ödeme/vergi bilgileri tamamlanıp AdMob yayına alınana kadar
+// reklamlar KAPALI. Kapatınca hiçbir reklam isteği atılmaz, reklam düğmeleri
+// gizlenir; oyunun kalanı aynen çalışır. Açmak için true yap.
+export const ADS_ENABLED = false;
+
 const PROD = {
   interstitial: 'ca-app-pub-5439721523018782/3046489135', // CubeWar Geçiş (maç sonu)
   rewarded: 'ca-app-pub-5439721523018782/1930129843' // CubeWar Ödüllü (+20 küp)
@@ -43,6 +48,7 @@ function adUnit() {
 }
 
 export async function initAds() {
+  if (!ADS_ENABLED) return false;
   if (!isNativeApp()) return false;
   const AdMob = plugin();
   if (!AdMob) {
@@ -73,6 +79,7 @@ export async function initAds() {
 // Yalnız kullanıcı reklamı sonuna kadar izleyip ödülü kazandıysa true döner.
 // Erken kapatılırsa false döner: ödül verilmez, düğmeye tekrar basınca yeni reklam açılır.
 export async function showRewarded() {
+  if (!ADS_ENABLED) return false;
   if (!ready) return false;
   const AdMob = plugin();
   if (!AdMob || typeof AdMob.addListener !== 'function') return false;
@@ -125,6 +132,7 @@ export async function showRewarded() {
 
 // Tur sonunda çağrılır: hazırsa geçiş reklamı gösterir, değilse hiçbir şey yapmaz.
 export async function maybeShowInterstitial() {
+  if (!ADS_ENABLED) return false;
   if (!ready) return false;
   if (Date.now() - bootedAt < FIRST_DELAY_MS) return false;
   if (Date.now() - lastShown < THROTTLE_MS) return false;

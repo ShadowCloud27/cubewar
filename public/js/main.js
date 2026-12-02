@@ -17,7 +17,7 @@ import {
   tierName
 } from './daily.js';
 import { RECIPE_GROUPS } from './recipes.js';
-import { initAds, maybeShowInterstitial, showRewarded, isNativeApp } from './ads.js';
+import { ADS_ENABLED, initAds, maybeShowInterstitial, showRewarded, isNativeApp } from './ads.js';
 
 // ---------------------------------------------------------------- temel yardımcılar
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -2221,7 +2221,7 @@ function bindRooms() {
 function bindAdButton() {
   const btn = $('#adBtn');
   if (!btn) return;
-  if (!isNativeApp()) {
+  if (!ADS_ENABLED || !isNativeApp()) {
     btn.classList.add('hidden');
     return;
   }
@@ -2291,6 +2291,11 @@ function flushPendingAdBonus() {
 function bindMenuAd() {
   const overlay = $('#adOverlay');
   if (!overlay) return;
+  // Reklamlar kapalıyken düğmeyi ve sahte reklam ekranını hiç gösterme.
+  if (!ADS_ENABLED) {
+    $('#menuAdBtn')?.classList.add('hidden');
+    return;
+  }
   $('#menuAdBtn')?.addEventListener('click', async () => {
     // Native kabukta gerçek AdMob reklamı: tamamlanmazsa ödül yok, tekrar basınca yeni reklam.
     if (isNativeApp()) {
