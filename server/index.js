@@ -602,6 +602,8 @@ function endRound(room) {
 
 function backToLobby(room) {
   room.phase = 'lobby';
+  // Tur bitti: kopmuş oyuncuların geri dönüş hakkı da biter.
+  clearReconnectSlots(room);
   clearBots(room);
   room.projectiles = [];
   room.cubes = [];
@@ -1858,6 +1860,42 @@ function handleMessage(room, player, msg) {
   }
 }
 
+// ---------------------------------------------------------------- yeniden bağlanma
+// Telefonda sekme arka plana gidince / wifi bir an düşünce maç kaybolmasın:
+// kopan oyuncu 30 sn odada "hayalet" olarak tutulur, aynı jetonla dönerse
+// küpleri, silahları ve canıyla aynı yere geri konur.
+const RECONNECT_GRACE_MS = 30000;
+const reconnectSlots = new Map();
+
+function dropReconnectSlot(token) {
+  const slot = reconnectSlots.get(token);
+  if (!slot) return;
+  reconnectSlots.delete(token);
+  const { room } = slot;
+  if (rooms.get(room.code) !== room) return;
+  const humansLeft = [...room.players.values()].filter((p) => !p.isBot).length;
+  if (humansLeft === 0) {
+    room.hostId = null;
+    if (room.phase !== 'lobby') backToLobby(room);
+  }
+  if (room.players.size === 0) {
+    const dying = room;
+    setTimeout(() => {
+      if (rooms.get(dying.code) === dying && dying.players.size === 0) rooms.delete(dying.code);
+    }, 60000);
+  } else {
+    syncRoom(room);
+  }
+}
+
+function clearReconnectSlots(room) {
+  for (const [token, slot] of reconnectSlots) {
+    if (slot.room !== room) continue;
+    clearTimeout(slot.timer);
+    reconnectSlots.delete(token);
+  }
+}
+
 // ---------------------------------------------------------------- bağlantılar
 wss.on('connection', (ws) => {
   let room = null;
@@ -1891,6 +1929,33 @@ wss.on('connection', (ws) => {
       const name = String(msg.name || 'Oyuncu').replace(/[<>&"]/g, '').slice(0, 14).trim() || 'Oyuncu';
       const color = /^#[0-9a-f]{6}$/i.test(String(msg.color || '')) ? msg.color : '#35d0ff';
       const wanted = String(msg.code || '').toUpperCase().trim();
+      const token = /^[A-Za-z0-9_-]{8,64}$/.test(String(msg.token || '')) ? String(msg.token) : null;
+
+      // Aynı jetonla dönen oyuncu: maçına kaldığı yerden devam eder.
+      if (token) {
+        const slot = reconnectSlots.get(token);
+        if (slot && rooms.get(slot.room.code) === slot.room && !slot.room.players.has(slot.player.id)) {
+          clearTimeout(slot.timer);
+          reconnectSlots.delete(token);
+          room = slot.room;
+          player = slot.player;
+          player.ws = ws;
+          player.disconnectedAt = 0;
+          room.players.set(player.id, player);
+          if (!room.hostId) room.hostId = player.id;
+          send(ws, {
+            t: 'welcome', id: player.id, code: room.code, hostId: room.hostId, name: player.name,
+            color: player.color, features: room.features, midRound: room.phase === 'playing', reconnected: true
+          });
+          syncRoom(room);
+          if (room.phase === 'playing') {
+            send(ws, { t: 'map', map: publicMap(mapById(room.mapId)), cubes: [] });
+            send(ws, { t: 'spawn', pos: [player.pos.x, player.pos.y, player.pos.z] });
+            emit(room, { kind: 'announce', text: `${player.name} yeniden bağlandı` });
+          }
+          return;
+        }
+      }
 
       if (wanted) {
         const found = rooms.get(wanted);
@@ -1922,6 +1987,7 @@ wss.on('connection', (ws) => {
       }
 
       player = makePlayer(nextPlayerId++, ws, name, color);
+      player.reconnectToken = token;
       const map = mapById(room.mapId);
       const midRound = room.phase === 'playing';
       if (midRound) {
@@ -1952,7 +2018,7 @@ wss.on('connection', (ws) => {
 
     if (!player || !room) return;
     if (msg.t === 'leave') {
-      cleanup();
+      cleanup(true);
       ws.close();
       return;
     }
@@ -1963,8 +2029,28 @@ wss.on('connection', (ws) => {
     }
   });
 
-  function cleanup() {
+  function cleanup(hard = false) {
     if (!room || !player) return;
+    const token = player.reconnectToken;
+    // Kopma ise oyuncuyu 30 sn odada tut; açık çıkışta (leave) hemen sil.
+    const keep = !hard && token && !player.isBot && room.phase === 'playing'
+      && room.players.has(player.id) && rooms.get(room.code) === room;
+    if (keep) {
+      room.players.delete(player.id);
+      player.disconnectedAt = Date.now();
+      if (room.hostId === player.id) {
+        const nextHost = [...room.players.values()].find((p) => !p.isBot);
+        room.hostId = nextHost ? nextHost.id : null;
+      }
+      const slot = { room, player, at: Date.now() };
+      slot.timer = setTimeout(() => dropReconnectSlot(token), RECONNECT_GRACE_MS);
+      slot.timer.unref?.();
+      reconnectSlots.set(token, slot);
+      syncRoom(room);
+      room = null;
+      player = null;
+      return;
+    }
     room.players.delete(player.id);
     // Botlar oyuncu sayılmaz: insan kalmadıysa maç arka planda dönmeye devam etmesin.
     const humansLeft = [...room.players.values()].filter((p) => !p.isBot).length;
@@ -1991,8 +2077,8 @@ wss.on('connection', (ws) => {
     player = null;
   }
 
-  ws.on('close', cleanup);
-  ws.on('error', cleanup);
+  ws.on('close', () => cleanup());
+  ws.on('error', () => cleanup());
 });
 
 const aliveInterval = setInterval(() => {

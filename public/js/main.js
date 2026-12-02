@@ -706,6 +706,65 @@ function renderCraftResult(res) {
 }
 
 // ---------------------------------------------------------------- giriş / çıkış
+// Cihaza bağlı jeton: kopma sonrası sunucudaki 30 sn'lik hayaletle eşleşir.
+function reconnectToken() {
+  let token = '';
+  try {
+    token = localStorage.getItem('cw.token') || '';
+  } catch {
+    token = '';
+  }
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(token)) {
+    const raw = (typeof crypto !== 'undefined' && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : Math.random().toString(36).slice(2) + Date.now().toString(36);
+    token = raw.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    try {
+      localStorage.setItem('cw.token', token);
+    } catch {
+      /* yoksay */
+    }
+  }
+  return token;
+}
+
+let reconnectTimer = null;
+let reconnectAttempts = 0;
+let reconnectPending = false;
+
+function stopReconnect() {
+  clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  reconnectAttempts = 0;
+  reconnectPending = false;
+}
+
+// Bağlantı koptu: 6 denemeye kadar aynı odaya, aynı jetonla geri dön.
+function startReconnect() {
+  if (reconnectTimer) return;
+  const MAX = 6;
+  showOverlay('<h2>BAĞLANTI KOPTU</h2><p class="ov-sub" id="reconnectNote">Yeniden bağlanılıyor…</p>');
+  const attempt = async () => {
+    reconnectTimer = null;
+    if (reconnectAttempts >= MAX) {
+      showOverlay('<h2>BAĞLANTI KOPTU</h2><p class="ov-sub">Sunucuya ulaşılamıyor. İnternetini kontrol edip tekrar dene.</p><button class="btn primary" onclick="location.reload()">Yeniden bağlan</button>');
+      return;
+    }
+    reconnectAttempts += 1;
+    const note = document.getElementById('reconnectNote');
+    if (note) note.textContent = `Yeniden bağlanılıyor… ${reconnectAttempts}/${MAX}`;
+    try {
+      if (!net.isOpen) await net.connect();
+      reconnectPending = true;
+      net.send('join', { name: app.name, color: app.color, code: app.code, token: reconnectToken() });
+    } catch {
+      reconnectPending = false;
+    }
+    reconnectTimer = setTimeout(attempt, reconnectPending ? 5000 : Math.min(8000, 1000 * reconnectAttempts));
+  };
+  attempt();
+}
+
 async function joinGame(code, opts = {}) {
   const nameEl = $('#nameInput');
   const name = ((nameEl && nameEl.value) || app.name || '').trim().slice(0, 14) || 'Oyuncu';
@@ -716,7 +775,7 @@ async function joinGame(code, opts = {}) {
   showLoader('Arena bağlanıyor…');
   try {
     if (!net.isOpen) await net.connect();
-    net.send('join', { name, color: app.color, code: code || '', quick: !!opts.quick });
+    net.send('join', { name, color: app.color, code: code || '', quick: !!opts.quick, token: reconnectToken() });
     if (code) localStorage.setItem('cw.lastRoom', code.toUpperCase());
     hideLoader();
   } catch (err) {
@@ -1483,6 +1542,12 @@ function bindNet() {
     app.sockets = msg.sockets || [];
     app.serverFeatures = msg.features || {};
     world?.setLocalPlayer(msg.id, msg.name, msg.color);
+    if (msg.reconnected) {
+      stopReconnect();
+      hideOverlay();
+      toast('Bağlantı geri geldi', 'good');
+      return;
+    }
     showScreen('lobby');
     flushPendingAdBonus();
   });
@@ -1632,6 +1697,11 @@ function bindNet() {
   });
 
   net.on('closed', () => {
+    // Maç sırasında kopma: otomatik geri dön (sunucu 30 sn oyuncuyu tutar).
+    if (app.phase === 'playing' && app.code) {
+      startReconnect();
+      return;
+    }
     if (app.phase === 'playing' || app.phase === 'lobby') {
       showOverlay('<h2>BAĞLANTI KOPTU</h2><p class="ov-sub">Sunucu yeniden başlatıldı veya internet gitti.</p><button class="btn primary" onclick="location.reload()">Yeniden bağlan</button>');
     }
