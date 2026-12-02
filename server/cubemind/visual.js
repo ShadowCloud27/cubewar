@@ -70,9 +70,11 @@ function addPart(ctx, part, meta = {}) {
   const width = Math.max(0.04, Math.abs(Number(part[0]) || 0.1));
   const height = Math.max(0.04, Math.abs(Number(part[1]) || 0.1));
   const depth = Math.max(0.04, Math.abs(Number(part[2]) || 0.1));
+  // Voxel pozisyon snap: parçalar 0.01 m hassasiyetine yuvarlanır.
+  const snap = (v) => Math.round((Number(v) || 0) * 100) / 100;
   ctx.parts.push([
     width, height, depth,
-    Number(part[3]) || 0, Number(part[4]) || 0, Number(part[5]) || 0,
+    snap(part[3]), snap(part[4]), snap(part[5]),
     parseColor(part[6])
   ]);
   ctx.meta.push({
@@ -84,7 +86,10 @@ function addPart(ctx, part, meta = {}) {
 }
 
 function addJoint(rig, id, parent, parts = [], pivot = [0, 0, 0]) {
-  rig.joints.push({ id, parent, parts: parts.filter((index) => index >= 0), pivot });
+  // Rig pivot snap: eklemler 0.01 m hassasiyetine yuvarlanır.
+  const snap = (v) => Math.round((Number(v) || 0) * 100) / 100;
+  const p = Array.isArray(pivot) ? pivot.map(snap) : [0, 0, 0];
+  rig.joints.push({ id, parent, parts: parts.filter((index) => index >= 0), pivot: p });
 }
 
 function mirrorJoint(id) {

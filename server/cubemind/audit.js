@@ -135,7 +135,7 @@ function padModel(model, minimum = 40) {
     const axis = parts.length % 3;
     const sign = parts.length % 2 ? -1 : 1;
     const dims = [base, base * 0.9, base * 0.9];
-    const pos = [parent[3], parent[4], parent[5]];
+    const pos = [Math.round(parent[3]*100)/100, Math.round(parent[4]*100)/100, Math.round(parent[5]*100)/100];
     pos[axis] += sign * ((parent[axis] / 2) + (dims[axis] / 2) - 0.006);
     if (model.grounded && pos[1] - dims[1] / 2 < 0) pos[1] = dims[1] / 2;
     parts.push([dims[0], dims[1], dims[2], pos[0], pos[1], pos[2], parent[6]]);
