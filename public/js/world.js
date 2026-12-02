@@ -2646,7 +2646,7 @@ function assignCubeType(rnd) {
       c = null;
     }
     if (!c) {
-      c = makeCompanion(data.color, data.glow, modelName, data.label);
+      c = makeCompanion(data.color, data.glow, modelName, data.label, data.input, data.combo);
       c.modelName = modelName;
       this.scene.add(c.mesh);
       this.companions.set(id, c);
@@ -2872,14 +2872,34 @@ function assignCubeType(rnd) {
   }
 }
 
-function makeCompanion(color = 0xffb347, glow = 0xff6a00, modelName = '', label = '') {
+function makeCompanion(color = 0xffb347, glow = 0xff6a00, modelName = '', label = '', input = '', combo = []) {
   const mesh = new THREE.Group();
   if (modelName) {
     const known = COMPANION_MODELS.has(modelName);
-    const scale = COMPANION_SCALE[modelName] || 0.55;
+    const baseScale = COMPANION_SCALE[modelName] || 0.55;
+    const text = String(input || label || '').toLowerCase();
+    let modScale = 1;
+    if (/\b(dev|devasa|giant|mega|buyuk|huge|colossal)\b/.test(text)) modScale *= 1.8;
+    if (/\b(mini|kucuk|small|tiny)\b/.test(text)) modScale *= 0.6;
+    if (Array.isArray(combo) && combo.includes('giant')) modScale *= 1.8;
+    if (Array.isArray(combo) && combo.includes('mini')) modScale *= 0.6;
+    const scale = baseScale * modScale;
     const body = known
       ? buildVoxelModel(modelName, { glow, scale, center: true })
-      : buildProceduralModel(label || modelName, { glow, scale: 0.5, center: true, palette: [color, glow] });
+      : buildProceduralModel(label || modelName, { glow, scale: 0.5 * modScale, center: true, palette: [color, glow] });
+    // buz/ateş gibi sıfatlar renk tonu olarak uygulanır.
+    const ice = /\b(buz|buzlu|ice|icy|frost|donmus)\b/.test(text) || (Array.isArray(combo) && combo.some((m) => m === 'frostbite' || m === 'ice'));
+    if (ice) {
+      body.traverse((o) => {
+        if (o.material) {
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of mats) {
+            if (m.color) m.color.lerp(new THREE.Color(0x7fd8ff), 0.55);
+            if (m.emissive) m.emissive.lerp(new THREE.Color(0x35d0ff), 0.25);
+          }
+        }
+      });
+    }
     body.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(body);
     const height = Math.max(0.1, box.max.y - box.min.y);
