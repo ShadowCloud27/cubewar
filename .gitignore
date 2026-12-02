@@ -40,3 +40,6 @@ cubewar-single.html
 # İmza anahtarı ve parolası depoya girmez
 android/keystore/
 android/keystore.properties
+
+# yerel tünel aracı (repo dışı)
+tools/cloudflared
