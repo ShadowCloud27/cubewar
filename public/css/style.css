@@ -2230,33 +2230,38 @@ html[data-platform="mobile"] .actions {
 .ai-meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: 10px; color: #8fb8dc; text-transform: uppercase; letter-spacing: 0.08em; }
 .ai-card h4 { margin: 0; font-size: 14px; color: #fff; padding-right: 42px; }
 
-/* Kapatma düğmesi: köşede, her zaman görünür ve büyük. */
-.ai-close {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 34px;
-  height: 34px;
-  display: grid;
+/* Kapatma düğmesi: köşede, her zaman görünür ve büyük.
+   .btn.round.small kurallarını ezmek için aynı özgüllükte ve daha sonra gelir. */
+.ai-card .btn.ai-close,
+.ai-card > .ai-close {
+  position: absolute !important;
+  top: 6px !important;
+  right: 6px !important;
+  width: 36px !important;
+  height: 36px !important;
+  min-width: 36px;
+  display: grid !important;
   place-items: center;
-  padding: 0;
-  font-size: 16px;
-  font-weight: 900;
-  line-height: 1;
-  color: #06121f;
-  background: #ff4d8d;
-  border: 0;
-  border-radius: 10px;
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.12), 0 6px 16px rgba(0, 0, 0, 0.45);
+  padding: 0 !important;
+  font-size: 17px !important;
+  font-weight: 900 !important;
+  line-height: 1 !important;
+  color: #06121f !important;
+  background: #ff4d8d !important;
+  border: 0 !important;
+  border-radius: 10px !important;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.14), 0 6px 16px rgba(0, 0, 0, 0.45);
   z-index: 3;
   cursor: pointer;
 }
 
-.ai-close:hover {
-  background: #ff6b9f;
+.ai-card .btn.ai-close:hover,
+.ai-card > .ai-close:hover {
+  background: #ff6b9f !important;
 }
 
-.ai-close:active {
+.ai-card .btn.ai-close:active,
+.ai-card > .ai-close:active {
   transform: scale(0.94);
 }
 
