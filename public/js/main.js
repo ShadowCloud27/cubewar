@@ -51,6 +51,7 @@ const DEFAULT_SETTINGS = {
   quality: 'medium',
   mineProfile: 'medium',
   sensitivity: 1.0,
+  fov: 62,
   invertY: false,
   vibration: true,
   colorblind: false,
@@ -616,6 +617,7 @@ function applySettings({ persist = true } = {}) {
   if (world) {
     world.lookScale = profileFor(s.aimProfile).sens * (Number(s.sensitivity) || 1);
     world.invertY = !!s.invertY;
+    world.baseFov = Number(s.fov) || 62;
   }
   setToggle('#minimapToggle', s.minimap);
   setToggle('#notifyToggle', s.notify);

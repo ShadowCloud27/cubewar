@@ -67,6 +67,7 @@ export class World {
     this.mapTheme = null;
     this.lookScale = 1;
     this.invertY = false;
+    this.baseFov = 62;
     this.fx = [];
     this.shake = 0;
     this.cameraKick = 0;
@@ -2294,7 +2295,7 @@ function assignCubeType(rnd) {
     }
 
     const speedFov = clamp((L.speed - 6.1) * 1.4, 0, 5.5) + (L.dashing ? 3.5 : 0);
-    const fov = 62 - (this.aim > 0.001 ? 26 * this.aim : 0) + speedFov * (1 - this.aim);
+    const fov = (this.baseFov || 62) - (this.aim > 0.001 ? 26 * this.aim : 0) + speedFov * (1 - this.aim);
     if (Math.abs(this.camera.fov - fov) > 0.01) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
