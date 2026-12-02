@@ -274,6 +274,85 @@ input::placeholder {
   transition: transform 0.12s;
 }
 
+.swatch.locked {
+  opacity: 0.45;
+  cursor: not-allowed;
+  position: relative;
+}
+
+.swatch.locked::after {
+  content: '🔒';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  filter: grayscale(1);
+}
+
+.daily-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+  text-align: left;
+}
+
+.daily-row {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px 13px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 13px;
+  overflow: hidden;
+}
+
+.daily-row em {
+  font-style: normal;
+  font-weight: 800;
+  opacity: 0.8;
+}
+
+.daily-row i {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #7fe6ff, #23b6e8);
+}
+
+.daily-row.done {
+  color: #6ee7a8;
+}
+
+.daily-row.done i {
+  background: #6ee7a8;
+}
+
+.daily-colors {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin: 6px 0 14px;
+}
+
+.daily-color {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--sw, #35d0ff);
+  opacity: 0.3;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
+.daily-color.open {
+  opacity: 1;
+  box-shadow: 0 0 0 2px rgba(53, 208, 255, 0.5);
+}
+
 .swatch.active {
   border-color: #fff;
   transform: scale(1.1);

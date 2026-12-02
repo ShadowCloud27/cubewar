@@ -1,6 +1,16 @@
 import { World } from './world.js';
 import { Net } from './net.js';
 import { AIM_PROFILES, aimAssistDir, profileFor } from './aim.js';
+import {
+  UNLOCKS,
+  dayKey,
+  normalize as normalizeDaily,
+  addProgress as dailyAddProgress,
+  allDone as dailyAllDone,
+  doneCount as dailyDoneCount,
+  completeDaily,
+  unlockedFor
+} from './daily.js';
 import { initAds, maybeShowInterstitial, showRewarded, isNativeApp } from './ads.js';
 
 // ---------------------------------------------------------------- temel yardımcılar
@@ -64,6 +74,7 @@ function loadSettings() {
 const app = {
   name: localStorage.getItem('cw.name') || '',
   color: localStorage.getItem('cw.color') || COLOR_CHOICES[0],
+  daily: null,
   code: (new URLSearchParams(location.search).get('room') || '').toUpperCase(),
   myId: null,
   hostId: null,
@@ -329,9 +340,18 @@ function haptic(ms = 12) {
 function buildSwatches() {
   const host = $('#swatches');
   if (!host) return;
-  host.innerHTML = COLOR_CHOICES.map(
+  const open = unlockedFor(app.daily?.streak || 0);
+  const base = COLOR_CHOICES.map(
     (c) => `<button type="button" class="swatch${c === app.color ? ' active' : ''}" data-color="${c}" style="--sw:${c}" aria-label="Renk ${c}"></button>`
   ).join('');
+  // Günlük seriyle açılan renkler: kilitliyken tıklama uyarı verir.
+  const premium = UNLOCKS.map((u) => {
+    const unlocked = open.includes(u.color);
+    const cls = `swatch${unlocked ? '' : ' locked'}${u.color === app.color ? ' active' : ''}`;
+    const title = unlocked ? u.name : `${u.streak} günlük seri ile açılır`;
+    return `<button type="button" class="${cls}" data-color="${unlocked ? u.color : ''}"${unlocked ? '' : ` data-locked="${u.streak}"`} style="--sw:${u.color}" title="${title}" aria-label="${u.name}"></button>`;
+  }).join('');
+  host.innerHTML = base + premium;
 }
 
 function persistColorSelection() {
@@ -341,6 +361,87 @@ function persistColorSelection() {
     avatar.style.setProperty('--char', app.color);
     avatar.style.setProperty('--avatar', app.color);
   }
+}
+
+// ---------------------------------------------------------------- günlük görevler
+// Görev tanımları ve seri hesabı public/js/daily.js içinde (saf fonksiyonlar).
+// Burada yalnız depolama ve arayüz var; sunucu değişmiyor.
+function saveDaily() {
+  try {
+    localStorage.setItem('cw.daily', JSON.stringify(app.daily));
+  } catch {
+    /* depolama kapalıysa oyun devam eder */
+  }
+}
+
+function initDaily() {
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem('cw.daily') || 'null');
+  } catch {
+    saved = null;
+  }
+  app.daily = normalizeDaily(saved, dayKey());
+  // Seri düşmüşse kilitli renk seçili kalmasın.
+  if (UNLOCKS.some((u) => u.color === app.color) && !unlockedFor(app.daily.streak).includes(app.color)) {
+    app.color = COLOR_CHOICES[0];
+    persistColorSelection();
+  }
+  saveDaily();
+  renderDailyButton();
+  $('#dailyBtn')?.addEventListener('click', openDailyPanel);
+}
+
+function renderDailyButton() {
+  const btn = $('#dailyBtn');
+  if (!btn || !app.daily) return;
+  const done = dailyDoneCount(app.daily);
+  btn.textContent = `📅 Günlük ${done}/${app.daily.quests.length} · 🔥 ${app.daily.streak}`;
+}
+
+function openDailyPanel() {
+  const d = app.daily;
+  if (!d) return;
+  const rows = d.quests.map((q) => {
+    const pct = Math.round((Math.min(q.progress, q.target) / q.target) * 100);
+    return `<div class="daily-row${q.done ? ' done' : ''}">
+      <span>${q.done ? '✔' : '○'} ${escapeHtml(q.label)}</span>
+      <em>${Math.min(q.progress, q.target)}/${q.target}</em>
+      <i style="width:${pct}%"></i>
+    </div>`;
+  }).join('');
+  const done = dailyDoneCount(d);
+  const locked = UNLOCKS.map((u) => {
+    const open = unlockedFor(d.streak).includes(u.color);
+    return `<span class="daily-color${open ? ' open' : ''}" style="--sw:${u.color}" title="${open ? 'Açık' : `${u.streak} gün seri`}"></span>`;
+  }).join('');
+  showOverlay(`<h2>📅 GÜNLÜK GÖREVLER</h2>
+    <p class="ov-sub">Seri: 🔥 ${d.streak} gün · En iyi: ${d.best} gün</p>
+    <div class="daily-list">${rows}</div>
+    <p class="ov-sub small">${done}/${d.quests.length} tamamlandı. Üçü de bitince seri artar.</p>
+    <div class="daily-colors">${locked}</div>
+    <button class="btn primary" id="dailyClose" type="button">KAPAT</button>`);
+  $('#dailyClose')?.addEventListener('click', hideOverlay);
+}
+
+// Oyun olaylarından günlük ilerleme işler.
+function dailyTick(kind, amount = 1) {
+  if (!app.daily || !(amount > 0)) return;
+  const res = dailyAddProgress(app.daily, kind, amount);
+  if (!res.changed) return;
+  app.daily = res.state;
+  if (dailyAllDone(app.daily)) {
+    const fin = completeDaily(app.daily);
+    app.daily = fin.state;
+    if (fin.completed) {
+      toast(`Günlük görevler tamam! 🔥 ${app.daily.streak} günlük seri`, 'good');
+      sfx.craft();
+      buildSwatches();
+    }
+  }
+  saveDaily();
+  renderDailyButton();
+  if ($('#dailyClose')) openDailyPanel();
 }
 
 // ---------------------------------------------------------------- ayarlar
@@ -1649,13 +1750,22 @@ function bindNet() {
   });
 
   net.on('event', onEvent);
+  // Günlük görev ilerlemesi: kazma ve devirme olaylarından besleniyor.
+  net.on('event', (ev) => {
+    if (ev.kind === 'groundMined' && ev.by === app.myId) dailyTick('mine', ev.gain || 0);
+    if (ev.kind === 'kill' && ev.killerId === app.myId) dailyTick('kill', 1);
+  });
   net.on('cubes', (msg) => {
     app.cubes = msg.cubes;
     const el = $('#cubeCount');
     if (el) el.textContent = String(msg.cubes);
   });
 
-      net.on('craftResult', renderCraftResult);
+  net.on('craftResult', (res) => {
+    renderCraftResult(res);
+    // Yalnız tam ödemeyle biten üretim sayılır: kısmi inşanın devamı çift saymaz.
+    if (res.ok && res.paid >= res.cost) dailyTick('craft', 1);
+  });
   net.on('active', (msg) => {
     app.activeIndex = msg.index;
     app.invSig = '';
@@ -1681,6 +1791,7 @@ function bindNet() {
     if (msg.winner) {
       won = msg.winner === 'A' || msg.winner === 'B' ? me?.team === msg.winner : msg.winner === me?.name;
     }
+    if (won) dailyTick('win', 1);
     const teamLine = msg.teamScore && msg.mode?.teams
       ? `<p class="ov-sub">TAKIM A ${msg.teamScore.A || 0} — ${msg.teamScore.B || 0} TAKIM B</p>`
       : '';
@@ -1722,6 +1833,10 @@ function bindMenu() {
   $('#swatches').addEventListener('click', (e) => {
     const btn = e.target.closest('.swatch');
     if (!btn) return;
+    if (btn.dataset.locked) {
+      toast(`Bu renk ${btn.dataset.locked} günlük seri ile açılır. Günlük görevleri tamamla.`, 'warn');
+      return;
+    }
     app.color = btn.dataset.color;
     for (const s of $$('.swatch')) s.classList.toggle('active', s === btn);
     persistColorSelection();
@@ -2422,6 +2537,7 @@ function boot() {
     return;
   }
 
+  initDaily();
   buildSwatches();
   persistColorSelection();
   const nameInput = $('#nameInput');

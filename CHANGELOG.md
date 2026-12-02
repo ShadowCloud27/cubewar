@@ -3,6 +3,24 @@
 Tüm önemli değişiklikler burada. Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/),
 sürümleme: [SemVer](https://semver.org/lang/tr/).
 
+## [1.9.12] — 2026-12-02
+
+### Eklenenler
+- **Günlük görevler + gün serisi**: menüdeki “📅 Günlük” düğmesi üç görevi
+  gösterir (kaz / devir / kazan / üret havuzundan güne göre deterministik üçü).
+  Hepsi bitince seri artar; 1, 3 ve 7 günlük seride üç yeni renk açılır.
+  İlerleme `localStorage` (`cw.daily`), hesap gerekmez.
+- **Kopmada maç kaybolmuyor**: sunucu kopan oyuncuyu 30 sn odada tutar, aynı
+  jetonla dönen oyuncu aynı kimlik/küp/silah/canla devam eder; istemci 6
+  denemeye kadar otomatik yeniden bağlanır.
+- **AdMob üretim kimlikleri**: CubeWar Android uygulaması AdMob'a eklendi;
+  geçiş ve ödüllü reklam birimleri `ads.js` ile manifestte tanımlı.
+- **Android AAB iş akışı**: `.github/workflows/android-release.yml` elle
+  çalıştırılıp imzalı Play paketi üretir (imza GitHub Secrets'ta).
+
+### Düzeltmeler
+- Silah tutuşu ve savurma animasyonu (v1.9.9'dan devam).
+
 ## [1.8.0] — 2026-11-30
 
 ### Eklenenler

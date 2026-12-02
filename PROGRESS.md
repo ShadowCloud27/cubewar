@@ -1,5 +1,22 @@
 # CUBEWAR — PROGRESS
 
+## V1.9.12 — yeniden bağlanma + günlük görevler (2026-12-02)
+
+| İş | Durum | Kanıt |
+|---|---|---|
+| Kopmada 30 sn geri dönüş | **Tamam** | `server/index.js` `reconnectSlots`; yerel prob 8/8, canlı WS probu geçti |
+| İstemci otomatik yeniden bağlanma | **Tamam** | `public/js/main.js` `startReconnect` (6 deneme, aynı jeton) |
+| Günlük görev + seri | **Tamam** | `public/js/daily.js` saf fonksiyonlar, `test/daily.test.mjs` 10 test |
+| Seri ile açılan renkler | **Tamam** | `UNLOCKS` 1/3/7 gün; kilitli renk tıklaması uyarı veriyor |
+| AdMob üretim kimlikleri | **Tamam** | Uygulama `ca-app-pub-5439721523018782~5672652476`, birimler `ads.js` |
+| Android AAB iş akışı | **Yazıldı, çalıştırılmadı** | `.github/workflows/android-release.yml` (imza secret'ları gerekli) |
+
+**Doğrulama:** `npm test` **62/62**; `node --check` tüm değişen istemci dosyaları temiz;
+canlı `cubewar-vjez.onrender.com` `reconnected=true`, kimlik ve küp korunuyor.
+**Doğrulanmayan:** günlük görev paneli/renkler tarayıcıda gözle görülmedi; AAB bu makinede
+üretilemedi (java/Android SDK yok).
+
+
 ## V2.3 — harita okunurluğu + karakter hissiyatı (2026-11-27)
 
 | İş | Durum | Kanıt |
