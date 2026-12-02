@@ -1882,6 +1882,7 @@ html[data-platform="mobile"] .actions {
 .ov-row { grid-template-columns: 22px 1fr 42px 42px 52px; }
 .ov-table { margin: 10px 0 4px; }
 .ov-sub { color: #9dc0e0; font-size: 12px; }
+.ov-count { margin-top: 6px; font-size: 44px; font-weight: 800; line-height: 1; color: #ffcf5c; text-shadow: 0 0 18px rgba(255, 207, 92, 0.55); }
 
 #hitmarker {
   position: fixed; left: 50%; top: 50%; width: 34px; height: 34px;

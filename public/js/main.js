@@ -40,7 +40,7 @@ const DEFAULT_SETTINGS = {
   hand: 'right',
   // savaş / dünya anahtarları
   dmgNumbers: true,
-  director: true,
+  director: false,
   minimap: true,
   mix: 80,
   notify: false,
@@ -1207,6 +1207,27 @@ function hideOverlay() {
   $('#overlay')?.classList.add('hidden');
 }
 
+// Ölüm ekranı: "DEVRİLDİN" yazısı görünür kalır, altında 3-2-1 geri sayar.
+function startRespawnCountdown(seconds = 3) {
+  stopRespawnCountdown();
+  let left = Math.max(1, Math.round(Number(seconds) || 3));
+  showOverlay(`<h2>DEVRİLDİN</h2><p class="ov-sub">Yeniden doğuyorsun</p><div class="ov-count" id="respawnCount">${left}</div>`);
+  app.respawnTimer = setInterval(() => {
+    left -= 1;
+    if (left <= 0) {
+      stopRespawnCountdown();
+      return;
+    }
+    const el = $('#respawnCount');
+    if (el) el.textContent = String(left);
+  }, 1000);
+}
+
+function stopRespawnCountdown() {
+  clearInterval(app.respawnTimer);
+  app.respawnTimer = null;
+}
+
 function onEvent(ev) {
   if (!world) return;
   switch (ev.kind) {
@@ -1232,13 +1253,13 @@ function onEvent(ev) {
         if (app.state?.respawn === false) {
           showOverlay(`<h2>ELENDİN</h2><p class="ov-sub">Bu modda yeniden doğma yok — tur bitene kadar izliyorsun.</p>`);
         } else {
-          showOverlay(`<h2>DEVRİLDİN</h2><p class="ov-sub">3 saniye içinde yeniden doğarsın</p>`);
-          setTimeout(hideOverlay, 2600);
+          startRespawnCountdown(ev.respawnIn ?? 3);
         }
       }
       break;
     case 'respawn':
       if (ev.id === app.myId) {
+        stopRespawnCountdown();
         hideOverlay();
         if (world) {
           world.local.pos.set(ev.x, 0, ev.z);
@@ -1248,6 +1269,7 @@ function onEvent(ev) {
       break;
     case 'spawn':
       world.setSpawn(ev.pos);
+      stopRespawnCountdown();
       hideOverlay();
       break;
     case 'shoot':

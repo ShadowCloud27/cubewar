@@ -143,7 +143,8 @@ function createRoom(selectedMode = 'classic') {
     simDirty: false,
     // Özellik anahtarları: her yeni sistem ayardan kapatılabilir.
     features: {
-      director: true, damageNumbers: true, liquids: false, portals: false
+      // Yönetmen (baskı/dalga duyuruları) varsayılan kapalı; host ayardan açabilir.
+      director: false, damageNumbers: true, liquids: false, portals: false
     }
   };
   rooms.set(code, room);
@@ -466,9 +467,16 @@ function placePlayers(room) {
   list.forEach((p, i) => {
     p.team = mode.teams ? (i % 2 === 0 ? 'A' : 'B') : null;
   });
-  list.forEach((p, i) => {
-    const sp = spawnPoint(map, i, list.length);
+  // Doğma sırası: önce botlar sabit pad'lere, sonra insanlar. İnsan her zaman
+  // botlardan ve diğer insanlardan en uzak pad'i alır; yan yana doğma olmaz.
+  const placed = [];
+  const order = [...list].sort((a, b) => Number(!!b.isBot) - Number(!!a.isBot));
+  order.forEach((p, i) => {
+    const sp = p.isBot || !placed.length
+      ? spawnPoint(map, i, order.length)
+      : respawnPoint(map, placed, p.id);
     p.pos = { x: sp.x, y: 0, z: sp.z };
+    placed.push({ id: p.id, alive: true, pos: { x: sp.x, z: sp.z } });
     p.hp = 100;
     p.alive = true;
     p.cubes = Math.min(MAX_CUBES, p.adBonus || 0);

@@ -611,8 +611,10 @@ export function createCharacter({
     const squash = state.squash.update(dt);
 
     // --- nişan alma karışımı: silah hazır / tam nişan / koşu ---
-    // Silah boştayken aşağıda; koşarken hafif hazır, nişanda tam kalkık.
-    const aimWant = digging ? 0.75 : firing || aiming > 0.3 ? 1 : moving && speed > 3 ? 0.08 : 0.16;
+    // El boşken kol aşağıda; silah eldeyken kol hiç "boş" durmaz, dirsek bükülü
+    // hazır tutuşta kalır, nişanda tam kalkık olur.
+    const hasGun = !!heldItem;
+    const aimWant = digging ? 0.75 : firing || aiming > 0.3 ? 1 : hasGun ? 0.46 : moving && speed > 3 ? 0.08 : 0.16;
     state.aimBlend += (aimWant - state.aimBlend) * (1 - Math.exp(-dt * 8));
     const aim = state.aimBlend;
     const pitch = clamp(aimPitch, -0.9, 0.9);
@@ -664,16 +666,18 @@ export function createCharacter({
         shoulder = 0.7;
         elbow = 0.35;
       } else if (arm.side > 0) {
-        // sağ kol: silahı nişan yönüne çevir; boştayken bel hizasında taşı
+        // sağ kol: silah eldeyken dirsek bükülü hazır tutuş, nişanda tam kalkık
         const raise = Math.max(aim, firing ? 0.75 : 0);
         const aimed = -Math.PI / 2 + pitch;
-        const relaxed = -0.12;
-        shoulder = lerp(relaxed, aimed, raise) + recoil * 0.3 + Math.sin(ph) * 0.3 * run * (1 - raise);
-        elbow = lerp(0.38, 0.08, raise) + Math.max(0, Math.sin(ph)) * 0.16 * (1 - raise);
-      } else if (aim > 0.4) {
-        // sol kol: silahı destekler
-        shoulder = -1.05 + pitch * 0.5;
-        elbow = 0.85;
+        const relaxed = hasGun ? -0.62 : -0.12;
+        const idleSwing = hasGun ? 0.35 : 1;
+        shoulder = lerp(relaxed, aimed, raise) + recoil * 0.3 + Math.sin(ph) * 0.3 * run * (1 - raise) * idleSwing;
+        elbow = lerp(hasGun ? 0.92 : 0.38, 0.08, raise) + Math.max(0, Math.sin(ph)) * 0.16 * (1 - raise) * idleSwing;
+      } else if (hasGun || aim > 0.4) {
+        // sol kol: silahı destekler; silah eldeyken de gövdeye yakın durur
+        const support = hasGun ? Math.max(aim, 0.55) : aim;
+        shoulder = lerp(-0.5, -1.05, support) + pitch * 0.5 * support;
+        elbow = lerp(0.95, 0.85, support);
       } else {
         shoulder = Math.sin(ph) * 0.55 * run - 0.06;
         elbow = 0.22 + Math.abs(Math.sin(ph)) * 0.22 * run;
@@ -692,7 +696,7 @@ export function createCharacter({
       arm.elbow.rotation.x = arm.elbowSpring.update(dt);
       arm.pivot.rotation.z = arm.side * (0.085 + (crouch ? 0.05 : 0) + Math.sin(state.phase * 2.2) * 0.02 * run);
       // Y ekseninde doğal kol salınımı: koşarken kollar gövdeyle çapraz açılır.
-      const armSwing = Math.sin(ph) * run * (1 - aim) * (air ? 0.4 : 1);
+      const armSwing = Math.sin(ph) * run * (1 - aim) * (air ? 0.4 : 1) * (hasGun ? 0.35 : 1);
       arm.pivot.rotation.y = armSwing * (arm.side > 0 ? 0.16 : 0.34);
     }
 
