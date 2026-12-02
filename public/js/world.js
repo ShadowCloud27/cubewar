@@ -284,7 +284,6 @@ export class World {
   spawnTransferCubes(cell, gain) {
     // Her kazma 1-10 küp verir; bu küpler yavaşça ve tek tek bize uçar.
     const count = Math.max(1, Math.min(10, Math.round(gain)));
-    const geo = new THREE.BoxGeometry(0.15, 0.15, 0.15);
     const baseMat = new THREE.MeshStandardMaterial({
       color: 0xffcf5c,
       emissive: 0xffa41f,
@@ -295,6 +294,7 @@ export class World {
     });
     // Her küp ayrı bir debris girdisi olarak sırayla kalkar (tek tek hissi).
     for (let n = 0; n < count; n++) {
+      const geo = new THREE.BoxGeometry(0.15, 0.15, 0.15);
       const mesh = new THREE.InstancedMesh(geo, baseMat.clone(), 1);
       mesh.frustumCulled = false;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -435,7 +435,7 @@ export class World {
         this.debris.splice(n, 1);
         continue;
       }
-      d.mesh.material.opacity = Math.max(0, d.life / d.maxLife);
+      d.mesh.material.opacity = Math.min(1, Math.max(0, d.life / d.maxLife));
       const target = d.homing ? this.local?.pos : null;
       d.chunks.forEach((c, idx) => {
         if (target) {
