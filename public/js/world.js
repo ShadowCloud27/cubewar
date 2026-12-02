@@ -117,6 +117,7 @@ export class World {
 
   // Grafik kalitesi: piksel orani + golgeler
   setQuality(level = 'medium') {
+    this.quality = level;
     const dpr = window.devicePixelRatio || 1;
     const cap = level === 'low' ? 1 : level === 'high' ? 2 : 1.5;
     this.renderer.setPixelRatio(Math.min(dpr, cap));
@@ -847,7 +848,9 @@ export class World {
     // Her karo SUB×SUB küçük küpten oluşur; zemin dev bloklar gibi değil,
     // tek tek dizilmiş küpler gibi görünür.
     const textures = themeTextures(t);
-    const TILE = 5, LAYERS = 3, THICK = 0.55, SUB = 3;
+    // Küp boyutu: yüksek/orta kalitede her karonun kenarına 2 küp sığacak
+    // şekilde 6×6 alt küp (SUB=6, ≈0.83 m); düşük kalitede 3×3 kalır.
+    const TILE = 5, LAYERS = 3, THICK = 0.55, SUB = (this.quality || 'medium') === 'low' ? 3 : 6;
     const SUB_SIZE = TILE / SUB;
     this.layerCount = LAYERS;
     this.tileSize = TILE;

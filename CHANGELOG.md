@@ -3,6 +3,20 @@
 Tüm önemli değişiklikler burada. Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/),
 sürümleme: [SemVer](https://semver.org/lang/tr/).
 
+## [1.9.15] — 2026-12-02
+
+### Düzeltmeler
+- **Üretim kartı kapatılabiliyor**: kısmi inşada kart her durum paketinde
+  yeniden açılıyordu. “✕” artık sağ üstte, büyük ve kırmızı; kapatınca aynı
+  inşa için bir daha açılmıyor.
+- **Yazı kutusu temizleniyor**: başarılı üretimden sonra eski metin (ör. “trex”)
+  silinmiyordu; artık temizleniyor, sıradaki icat hemen yazılabiliyor.
+- **Doğma koruması**: botlar doğar doğmaz saldırıyordu. Tur başında 8 sn,
+  yeniden doğmada 5 sn botlar oyuncuyu hedef almıyor (istemci “🛡️ doğma
+  koruması” bildirimi gösteriyor).
+- **Küpler küçüldü**: zemin küpü ≈1.67 m → ≈0.83 m (her karonun kenarına 2 küp
+  sığıyor, SUB=6). Düşük kalite profilinde 3×3 kalır.
+
 ## [1.9.14] — 2026-12-02
 
 ### Eklenenler

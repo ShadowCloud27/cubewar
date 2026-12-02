@@ -81,6 +81,8 @@ const app = {
   name: localStorage.getItem('cw.name') || '',
   color: localStorage.getItem('cw.color') || COLOR_CHOICES[0],
   daily: null,
+  buildCardHidden: false,
+  buildCardKey: '',
   code: (new URLSearchParams(location.search).get('room') || '').toUpperCase(),
   myId: null,
   hostId: null,
@@ -826,6 +828,16 @@ function toggleScoreboard(on = !app.scoreOpen) {
 function renderBuildProgress(b) {
   const card = $('#aiCard');
   if (!card) return;
+  // Aynı inşa için kart kapatıldıysa bir daha kendiliğinden açılmasın.
+  const key = `${b.label || ''}|${b.cost || 0}`;
+  if (key !== app.buildCardKey) {
+    app.buildCardKey = key;
+    app.buildCardHidden = false;
+  }
+  if (app.buildCardHidden) {
+    card.classList.add('hidden');
+    return;
+  }
   card.classList.remove('hidden');
   const pct = Math.max(0, Math.min(100, Math.round((b.paid / Math.max(1, b.cost)) * 100)));
   const shown = Math.round((b.progress || 0) * 100);
@@ -837,12 +849,14 @@ function renderBuildProgress(b) {
     <p class="build-note">%${shown} yapıldı${missing > 0 ? ` · <b>${missing} küp daha lazım</b> · elindekiyle %${pct} kadarı ödendi` : ' · tamamlanıyor…'}</p>
     ${missing > 0 ? '<p class="build-hint">KAZ ile zemin kaz — küp geldikçe inşa kendiliğinden tamamlanır.</p>' : ''}
   `;
-  card.querySelector('.ai-close')?.addEventListener('click', () => card.classList.add('hidden'));
 }
 
 function renderCraftResult(res) {
   const card = $('#aiCard');
   if (!card) return;
+  // Kullanıcı yeni bir üretim denedi: kart yeniden görünür.
+  app.buildCardHidden = false;
+  app.buildCardKey = '';
   card.classList.remove('hidden');
   const close = '<button class="ai-close btn round small" aria-label="Kapat">✕</button>';
 
@@ -877,8 +891,10 @@ function renderCraftResult(res) {
       }</p>
     `;
     sfx.craft();
+    // Üretim başladı: kutu temizlenir, sıradaki icat hemen yazılabilsin.
+    const input = $('#craftInput');
+    if (input) input.value = '';
   }
-  card.querySelector('.ai-close')?.addEventListener('click', () => card.classList.add('hidden'));
   clearTimeout(app.craftTimer);
   if (res.ok && !(res.need > 0)) {
     app.craftTimer = setTimeout(() => card.classList.add('hidden'), 6000);
@@ -1782,6 +1798,7 @@ function bindNet() {
   net.on('spawn', (msg) => {
     world?.setSpawn(msg.pos);
     hideOverlay();
+    if (msg.guard > 0) toast(`🛡️ ${msg.guard} sn doğma koruması · botlar seni hedef almıyor`, 'good');
   });
 
   net.on('state', (msg) => {
@@ -2429,6 +2446,12 @@ function openRecipeBook(groupId) {
 function bindHud() {
   $('#craftBtn')?.addEventListener('click', submitCraft);
   $('#recipeBtn')?.addEventListener('click', () => openRecipeBook());
+  // Kapatma tek dinleyiciyle: kart içeriği her güncellendiğinde kaybolmasın.
+  $('#aiCard')?.addEventListener('click', (e) => {
+    if (!e.target.closest('.ai-close')) return;
+    app.buildCardHidden = true;
+    $('#aiCard')?.classList.add('hidden');
+  });
 
   $('#chatToggle')?.addEventListener('click', () => {
     if ($('#chatEntry')?.classList.contains('hidden')) openChat();

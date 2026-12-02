@@ -1089,6 +1089,7 @@ input::placeholder {
 }
 
 .ai-card {
+  position: relative;
   background: rgba(11, 18, 34, 0.94);
   border: 1px solid var(--line);
   border-radius: 15px;
@@ -2227,7 +2228,37 @@ html[data-platform="mobile"] .actions {
 .build-note b { color: #ffe27a; }
 .build-hint { margin: 0; font-size: 10px; color: #8fb8dc; }
 .ai-meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: 10px; color: #8fb8dc; text-transform: uppercase; letter-spacing: 0.08em; }
-.ai-card h4 { margin: 0; font-size: 14px; color: #fff; }
+.ai-card h4 { margin: 0; font-size: 14px; color: #fff; padding-right: 42px; }
+
+/* Kapatma düğmesi: köşede, her zaman görünür ve büyük. */
+.ai-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  font-size: 16px;
+  font-weight: 900;
+  line-height: 1;
+  color: #06121f;
+  background: #ff4d8d;
+  border: 0;
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.12), 0 6px 16px rgba(0, 0, 0, 0.45);
+  z-index: 3;
+  cursor: pointer;
+}
+
+.ai-close:hover {
+  background: #ff6b9f;
+}
+
+.ai-close:active {
+  transform: scale(0.94);
+}
 
 .feed-item { animation: pop 0.18s ease-out; }
 .feed-item .mk { color: var(--gold, #ffcf5c); }

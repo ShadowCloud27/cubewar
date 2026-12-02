@@ -353,13 +353,17 @@ function updateBots(room, dt, now) {
   const all = [...room.players.values()];
   const humans = all.filter((p) => !p.isBot && p.alive);
   if (!humans.length) return;
+  // Doğma koruması: korunan oyuncuya botlar saldırmaz. Böylece doğar doğmaz
+  // ateş yemez, küp toplamaya ve kaçmaya zaman kalır.
+  const huntable = humans.filter((h) => now >= (h.spawnGuardUntil || 0));
+  if (!huntable.length) return;
   let botCount = 0;
   for (const bot of all) {
     if (!bot.isBot || !bot.alive) continue;
     botCount++;
     let target = null;
     let best = Infinity;
-    for (const h of humans) {
+    for (const h of huntable) {
       const d = Math.hypot(h.pos.x - bot.pos.x, h.pos.z - bot.pos.z);
       if (d < best) { best = d; target = h; }
     }
@@ -478,6 +482,7 @@ function placePlayers(room) {
     placed.push({ id: p.id, alive: true, pos: { x: sp.x, z: sp.z } });
     p.hp = 100;
     p.alive = true;
+    p.spawnGuardUntil = Date.now() + 8000;
     p.cubes = Math.min(MAX_CUBES, p.adBonus || 0);
     p.adBonus = 0;
     // Her insan oyuncu maça eli boş başlamasın: temel tabanca ile başlar.
@@ -521,7 +526,7 @@ function enterLiveRound(room, player) {
   Object.assign(player, {
     hp: 100, alive: true, cubes: 0, items: [], active: 0, cool: {}, building: null,
     pets: [], kills: 0, deaths: 0, lastDamage: 0,
-    respawnAt: 0, invulnUntil: Date.now() + 2000, zoneTick: 0,
+    respawnAt: 0, invulnUntil: Date.now() + 2000, spawnGuardUntil: Date.now() + 4000, zoneTick: 0,
     tension: 0,
     stats: { mined: 0, crafted: 0, shots: 0, hits: 0, damage: 0 },
     lastBreath: 0, speedUntil: 0, magnetUntil: 0, portalCd: 0
@@ -554,7 +559,7 @@ function startRound(room) {
   placePlayers(room);
   broadcast(room, { t: 'map', map: publicMap(map), cubes: [] });
   for (const p of room.players.values()) {
-    send(p.ws, { t: 'spawn', pos: [p.pos.x, p.pos.y, p.pos.z] });
+    send(p.ws, { t: 'spawn', pos: [p.pos.x, p.pos.y, p.pos.z], guard: 8 });
   }
   broadcastWorld(room);
   emit(room, { kind: 'announce', text: 'SAVAŞ BAŞLADI · zemini kaz, küp çıkar, icat et!' });
@@ -1170,7 +1175,8 @@ function tick(room, dt) {
         p.hp = p.isBot ? 60 : 100;
         p.alive = true;
         p.lastDamage = now;
-        p.invulnUntil = now + 1500; // doğma koruması
+        p.invulnUntil = now + 1500; // kısa dokunulmazlık
+        p.spawnGuardUntil = now + 5000; // botlar 5 sn hedef almaz
         // Hayvanlar ölümde kaybolmaz; sahibiyle birlikte yeni noktada belirir.
         for (const pet of p.pets || []) {
           const a = Math.random() * Math.PI * 2;
@@ -1179,7 +1185,7 @@ function tick(room, dt) {
           pet.y = 1.3;
         }
         emit(room, { kind: 'respawn', id: p.id, x: sp.x, z: sp.z });
-        send(p.ws, { t: 'spawn', pos: [sp.x, 0, sp.z] });
+        send(p.ws, { t: 'spawn', pos: [sp.x, 0, sp.z], guard: 5 });
       }
       if (p.alive && now - p.lastDamage > 7000 && p.hp < 100) {
         p.hp = Math.min(100, p.hp + 5 * dt);
