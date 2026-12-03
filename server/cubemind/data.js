@@ -462,6 +462,81 @@ export const BEHAVIORS = {
     stats: S({ damage: 38, cooldown: 0.9, speed: 40, range: 30, hp: 520, spd: 3, shoot: 32, ranged: true, gravity: -1.2 }),
     effects: [{ type: 'drive', maxSpeed: 3, armor: 520, ram: 38 }],
     projectile: { kind: 'bullet', speed: 40, gravity: -1, spread: 0.03, count: 1 }
+  },
+  flamethrower: {
+    name: 'Alev Makinesi', kind: 'gun', category: 'fire', behavior: 'ranged',
+    baseCost: 150, priority: 25, template: 'laser', held: true, grounded: false,
+    keywords: ['alev makinesi', 'flamethrower', 'flame thrower', 'ates puskurtucu'],
+    stats: S({ damage: 9, cooldown: 0.08, speed: 38, range: 16, spread: 0.22 }),
+    effects: [{ type: 'burn', element: 'ateş', dps: 6, duration: 1.6 }],
+    projectile: { kind: 'flame', speed: 38, gravity: 0, spread: 0.22, count: 1 }
+  },
+  freezeRay: {
+    name: 'Dondurucu Işın', kind: 'gun', category: 'energy', behavior: 'ranged',
+    baseCost: 165, priority: 25, template: 'laser', held: true, grounded: false,
+    keywords: ['dondurucu isin', 'freeze ray', 'buz isini', 'dondurma isini'],
+    stats: S({ damage: 14, cooldown: 0.55, speed: 90, range: 55, slow: 0.35 }),
+    effects: [{ type: 'slow', amount: 0.35, duration: 2.2, element: 'buz' }],
+    projectile: { kind: 'beam', speed: 90, gravity: 0, spread: 0.01, count: 1 }
+  },
+  grenadeLauncher: {
+    name: 'Bomba Atar', kind: 'gun', category: 'explosive', behavior: 'ranged',
+    baseCost: 190, priority: 27, template: 'bazooka', held: true, grounded: false,
+    keywords: ['bomba atar', 'grenade launcher', 'el bombasi atan', 'bombardiman'],
+    stats: S({ damage: 42, cooldown: 1.15, speed: 44, range: 50, splash: 54, blast: 3.2 }),
+    effects: [{ type: 'explosion', radius: 3.2, damage: 42 }],
+    projectile: { kind: 'grenade', speed: 44, gravity: -8, spread: 0.04, count: 1, splash: 3.2 }
+  },
+  crossbow: {
+    name: 'Arbalet', kind: 'gun', category: 'weapon', behavior: 'ranged',
+    baseCost: 120, priority: 24, template: 'bow', held: true, grounded: false,
+    keywords: ['arbalet', 'crossbow', 'tatar yayi'],
+    stats: S({ damage: 55, cooldown: 1.3, speed: 120, range: 80, pierce: 1 }),
+    effects: [{ type: 'pierce', count: 1 }],
+    projectile: { kind: 'arrow', speed: 120, gravity: -2.2, spread: 0.01, count: 1, pierce: 1 }
+  },
+  chainsaw: {
+    name: 'Motorlu Testere', kind: 'melee', category: 'weapon', behavior: 'melee',
+    baseCost: 135, priority: 25, template: 'axe', held: true, grounded: false,
+    keywords: ['motorlu testere', 'chainsaw', 'zincirli testere'],
+    stats: S({ damage: 26, cooldown: 0.22, speed: 0, range: 2.8, splash: 12 }),
+    effects: [{ type: 'bleed', dps: 5, duration: 1.4 }]
+  },
+  warhammer: {
+    name: 'Savaş Çekici', kind: 'melee', category: 'weapon', behavior: 'melee',
+    baseCost: 145, priority: 25, template: 'axe', held: true, grounded: false,
+    keywords: ['savas cekici', 'warhammer', 'war hammer', 'balyoz'],
+    stats: S({ damage: 72, cooldown: 1.1, speed: 0, range: 3.2, splash: 26, blast: 2.2 }),
+    effects: [{ type: 'shockwave', radius: 2.2, damage: 26 }]
+  },
+  katana: {
+    name: 'Katana', kind: 'melee', category: 'weapon', behavior: 'melee',
+    baseCost: 95, priority: 24, template: 'sword', held: true, grounded: false,
+    keywords: ['katana', 'samuray kilici', 'japon kilici'],
+    stats: S({ damage: 44, cooldown: 0.42, speed: 0, range: 3, pierce: 1 }),
+    effects: [{ type: 'slash', arc: 1.4, element: 'fiziksel' }]
+  },
+  scythe: {
+    name: 'Tırpan', kind: 'melee', category: 'weapon', behavior: 'melee',
+    baseCost: 125, priority: 24, template: 'axe', held: true, grounded: false,
+    keywords: ['tirpan', 'scythe', 'olum oragi', 'reaper'],
+    stats: S({ damage: 58, cooldown: 0.75, speed: 0, range: 3.6, vampire: 0.35 }),
+    effects: [{ type: 'lifesteal', amount: 0.35 }]
+  },
+  plasmaCannon: {
+    name: 'Plazma Topu', kind: 'gun', category: 'energy', behavior: 'ranged',
+    baseCost: 260, priority: 30, template: 'laser', held: true, grounded: false,
+    keywords: ['plazma topu', 'plasma cannon', 'plazma silahi', 'enerji topu'],
+    stats: S({ damage: 78, cooldown: 1.4, speed: 110, range: 75, splash: 40, blast: 2.8, pierce: 1 }),
+    effects: [{ type: 'explosion', radius: 2.8, damage: 40, element: 'elektrik' }],
+    projectile: { kind: 'plasma', speed: 110, gravity: 0, spread: 0.01, count: 1, splash: 2.8 }
+  },
+  teslaCoil: {
+    name: 'Tesla Bobini', kind: 'turret', category: 'energy', behavior: 'turret',
+    baseCost: 230, priority: 29, template: 'tower', held: false, grounded: true,
+    keywords: ['tesla bobini', 'tesla coil', 'yildirim kulesi', 'elektrik kulesi'],
+    stats: S({ damage: 24, cooldown: 0.85, speed: 0, range: 18, chain: 3, hp: 260 }),
+    effects: [{ type: 'chainLightning', jumps: 3, range: 6, element: 'elektrik' }]
   }
 };
 
