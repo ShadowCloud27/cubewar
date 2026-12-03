@@ -452,6 +452,73 @@ function buildTrex(ctx) {
   return finishModel(ctx, quadrupedRig(ctx, ind, 'trex'));
 }
 
+// Parametrik aslan: yatay gövde, geniş göğüs, büyük yele, kısa burun, dört güçlü bacak.
+function buildLion(ctx) {
+  const c = ctx.palette;
+  const ind = {};
+  const add = (part, meta) => addPart(ctx, part, meta);
+  ind.body = add([1.02, 0.9, 1.75, 0, 1.02, 0.15, c.primary], { joint: 'spine', material: 'organic', role: 'body' });
+  ind.chest = add([1.0, 0.98, 0.95, 0, 1.05, -0.75, c.primary], { joint: 'spine', material: 'organic', role: 'chest' });
+  ind.neck = add([0.66, 0.66, 0.5, 0, 1.28, -1.25, c.secondary], { joint: 'neck', material: 'organic', role: 'neck' });
+  ind.head = add([0.66, 0.62, 0.62, 0, 1.58, -1.6, c.primary], { joint: 'head', material: 'organic', role: 'head' });
+  ind.snout = add([0.42, 0.28, 0.3, 0, 1.48, -1.95, COLORS.sand], { joint: 'head', material: 'organic', role: 'snout' });
+  ind.jaw = add([0.36, 0.16, 0.28, 0, 1.36, -1.93, c.secondary], { joint: 'head', material: 'organic', role: 'jaw' });
+  ind.eyeL = add([0.09, 0.1, 0.06, -0.19, 1.7, -1.86, COLORS.gold], { joint: 'head', material: 'glow', role: 'eye' });
+  ind.eyeR = add([0.09, 0.1, 0.06, 0.19, 1.7, -1.86, COLORS.gold], { joint: 'head', material: 'glow', role: 'eye' });
+  // Yele: kafayı çevreleyen üç katman (aslanın en ayırt edici özelliği).
+  add([1.15, 1.1, 0.34, 0, 1.55, -1.42, COLORS.brown], { joint: 'head', material: 'organic', role: 'mane' });
+  add([0.96, 0.92, 0.3, 0, 1.55, -1.5, COLORS.goldDark], { joint: 'head', material: 'organic', role: 'mane' });
+  add([0.7, 0.7, 0.26, 0, 1.55, -1.6, COLORS.brown], { joint: 'head', material: 'organic', role: 'mane' });
+  add([0.2, 0.2, 0.14, -0.3, 1.9, -1.55, COLORS.sand], { joint: 'head', material: 'organic', role: 'ear' });
+  add([0.2, 0.2, 0.14, 0.3, 1.9, -1.55, COLORS.sand], { joint: 'head', material: 'organic', role: 'ear' });
+  ind.tail1 = add([0.22, 0.22, 0.75, 0, 1.1, 0.95, c.secondary], { joint: 'tail', material: 'organic', role: 'tail' });
+  ind.tail2 = add([0.17, 0.17, 0.7, 0, 1.02, 1.55, c.primary], { joint: 'tail2', material: 'organic', role: 'tail' });
+  ind.tail3 = add([0.14, 0.14, 0.6, 0, 0.95, 2.05, c.secondary], { joint: 'tail3', material: 'organic', role: 'tail' });
+  add([0.26, 0.26, 0.26, 0, 1.02, 2.4, COLORS.goldDark], { joint: 'tail3', material: 'organic', role: 'tailTuft' });
+  for (const [side, sx, sz] of [['FL', -1, -1], ['FR', 1, -1], ['BL', -1, 1], ['BR', 1, 1]]) {
+    ind[`thigh${side}`] = add([0.3, 0.6, 0.38, sx * 0.45, 0.66, sz * 0.62, c.secondary], { joint: `hip${side}`, material: 'organic', role: 'thigh' });
+    ind[`shin${side}`] = add([0.24, 0.45, 0.3, sx * 0.45, 0.24, sz * 0.64, c.primary], { joint: `knee${side}`, material: 'organic', role: 'shin' });
+    ind[`paw${side}`] = add([0.32, 0.16, 0.44, sx * 0.45, 0.08, sz * 0.7, COLORS.sand], { joint: `ankle${side}`, material: 'organic', role: 'paw' });
+  }
+  return finishModel(ctx, quadrupedRig(ctx, ind, 'lion'));
+}
+
+// Parametrik ejderha: uzun boyun/kuyruk, boynuz, geniş kanatlar, dört bacak.
+function buildDragon(ctx) {
+  const c = ctx.palette;
+  const ind = {};
+  const add = (part, meta) => addPart(ctx, part, meta);
+  ind.body = add([1.05, 0.95, 1.9, 0, 1.25, 0.2, c.primary], { joint: 'spine', material: 'organic', role: 'body' });
+  ind.chest = add([1.0, 1.0, 0.95, 0, 1.28, -0.8, c.primary], { joint: 'spine', material: 'organic', role: 'chest' });
+  ind.neck = add([0.6, 0.62, 0.85, 0, 1.48, -1.4, c.secondary], { joint: 'neck', material: 'organic', role: 'neck' });
+  ind.head = add([0.66, 0.6, 0.86, 0, 1.6, -1.95, c.primary], { joint: 'head', material: 'organic', role: 'head' });
+  ind.snout = add([0.48, 0.3, 0.38, 0, 1.5, -2.45, c.secondary], { joint: 'head', material: 'organic', role: 'snout' });
+  ind.jaw = add([0.42, 0.16, 0.34, 0, 1.36, -2.42, c.secondary], { joint: 'head', material: 'organic', role: 'jaw' });
+  ind.eyeL = add([0.09, 0.1, 0.06, -0.2, 1.73, -2.25, COLORS.electric], { joint: 'head', material: 'glow', role: 'eye' });
+  ind.eyeR = add([0.09, 0.1, 0.06, 0.2, 1.73, -2.25, COLORS.electric], { joint: 'head', material: 'glow', role: 'eye' });
+  // Boynuzlar.
+  add([0.12, 0.4, 0.14, -0.24, 2.02, -1.92, COLORS.bone], { joint: 'head', material: 'organic', role: 'horn' });
+  add([0.12, 0.4, 0.14, 0.24, 2.02, -1.92, COLORS.bone], { joint: 'head', material: 'organic', role: 'horn' });
+  // Kanatlar: iki büyük kanat + kemik çıtaları.
+  ind.wingL = add([2.2, 0.1, 1.1, -1.35, 1.9, 0.15, c.secondary], { joint: 'wingL', material: 'organic', role: 'wing' });
+  ind.wingR = add([2.2, 0.1, 1.1, 1.35, 1.9, 0.15, c.secondary], { joint: 'wingR', material: 'organic', role: 'wing' });
+  add([0.16, 0.16, 1.2, -2.1, 1.9, 0.2, COLORS.bone], { joint: 'wingL', material: 'organic', role: 'wingBone' });
+  add([0.16, 0.16, 1.2, 2.1, 1.9, 0.2, COLORS.bone], { joint: 'wingR', material: 'organic', role: 'wingBone' });
+  ind.tail1 = add([0.5, 0.5, 1.0, 0, 1.15, 1.5, c.secondary], { joint: 'tail', material: 'organic', role: 'tail' });
+  ind.tail2 = add([0.36, 0.36, 1.0, 0, 1.05, 2.4, c.primary], { joint: 'tail2', material: 'organic', role: 'tail' });
+  ind.tail3 = add([0.22, 0.22, 1.0, 0, 0.96, 3.3, c.secondary], { joint: 'tail3', material: 'organic', role: 'tail' });
+  add([0.34, 0.1, 0.5, 0, 0.96, 3.9, c.accent], { joint: 'tail3', material: 'organic', role: 'tailSpade' });
+  for (const [side, sx, sz] of [['FL', -1, -1], ['FR', 1, -1], ['BL', -1, 1], ['BR', 1, 1]]) {
+    ind[`thigh${side}`] = add([0.3, 0.55, 0.36, sx * 0.48, 0.6, sz * 0.62, c.secondary], { joint: `hip${side}`, material: 'organic', role: 'thigh' });
+    ind[`shin${side}`] = add([0.24, 0.4, 0.3, sx * 0.48, 0.22, sz * 0.64, c.primary], { joint: `knee${side}`, material: 'organic', role: 'shin' });
+    ind[`paw${side}`] = add([0.32, 0.14, 0.42, sx * 0.48, 0.07, sz * 0.7, COLORS.bone], { joint: `ankle${side}`, material: 'organic', role: 'paw' });
+  }
+  for (let i = 0; i < 5; i++) {
+    add([0.16, 0.24 + i * 0.02, 0.2, 0, 1.8 - i * 0.02, -0.7 + i * 0.45, c.accent], { joint: 'spine', material: 'glow', role: 'spike' });
+  }
+  return finishModel(ctx, quadrupedRig(ctx, ind, 'dragon'));
+}
+
 function buildQuadruped(ctx) {
   const c = ctx.palette;
   const variant = ctx.plan.template;
@@ -940,6 +1007,8 @@ export function buildLocalModel(plan, applied = {}) {
   const ctx = makeContext(plan, applied);
   // Parametrik aile şablonları: serbest parça listesi yerine oran tablosu.
   if (plan.template === 'trex') return buildTrex(ctx);
+  if (plan.template === 'lion') return buildLion(ctx);
+  if (plan.template === 'dragon') return buildDragon(ctx);
   const builder = TEMPLATE_BUILDERS[plan.template] || TEMPLATE_BUILDERS[plan.kind] || buildProp;
   return builder(ctx);
 }
