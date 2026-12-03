@@ -418,6 +418,22 @@ export function audit({ plan, applied = {}, model }) {
   if (reconnectResult.repaired) issues.push(`${reconnectResult.repaired} kopuk parça bağlandı`);
   groundAndBounds(working, issues);
   issues.push(...recognizability(working, plan));
+  // Renk çeşitliliği: en az 3 farklı renk yoksa detayları paletle renklendir.
+  const uniqueColors = new Set(working.parts.map((part) => part[6]));
+  if (uniqueColors.size < 3) {
+    const palette = [applied.palette?.primary, applied.palette?.secondary, applied.palette?.accent]
+      .map((value) => Number(value))
+      .filter((value) => Number.isFinite(value));
+    if (palette.length) {
+      working.partMeta.forEach((metaItem, index) => {
+        const role = metaItem?.role;
+        if (['eye', 'tooth', 'visor', 'reactor', 'muzzle', 'belt', 'chest', 'spike'].includes(role)) {
+          working.parts[index][6] = palette[index % palette.length];
+        }
+      });
+      issues.push('renk çeşitliliği artırıldı');
+    }
+  }
 
   const rigResult = repairRig(working, plan);
   issues.push(...rigResult.issues);

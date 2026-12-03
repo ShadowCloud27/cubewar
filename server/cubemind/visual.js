@@ -427,12 +427,12 @@ function buildTrex(ctx) {
   // Sıra sıra dişler.
   for (let i = 0; i < 10; i++) {
     const side = i < 5 ? -1 : 1;
-    add([0.07, 0.15, 0.07, side * (0.2 + (i % 5) * 0.055), 1.4, -2.44 + (i % 5) * 0.09, COLORS.white], { joint: 'head', material: 'organic', role: 'tooth' });
+    add([0.07, 0.15, 0.07, side * (0.15 + (i % 5) * 0.04), 1.4, -2.44 + (i % 5) * 0.09, COLORS.white], { joint: 'head', material: 'organic', role: 'tooth' });
   }
   // Kuyruk: kalçada kalın, uca doğru incelir; toplam ~0.48L.
-  ind.tail1 = add([0.62, 0.62, 1.0, 0, 1.28, 1.55, c.secondary], { joint: 'tail', material: 'organic', role: 'tail' });
-  ind.tail2 = add([0.46, 0.46, 1.0, 0, 1.22, 2.45, c.primary], { joint: 'tail2', material: 'organic', role: 'tail' });
-  ind.tail3 = add([0.3, 0.3, 1.0, 0, 1.16, 3.35, c.secondary], { joint: 'tail3', material: 'organic', role: 'tail' });
+  ind.tail1 = add([0.62, 0.62, 1.15, 0, 1.28, 1.38, c.secondary], { joint: 'tail', material: 'organic', role: 'tail' });
+  ind.tail2 = add([0.46, 0.46, 1.05, 0, 1.22, 2.32, c.primary], { joint: 'tail2', material: 'organic', role: 'tail' });
+  ind.tail3 = add([0.3, 0.3, 1.0, 0, 1.16, 3.22, c.secondary], { joint: 'tail3', material: 'organic', role: 'tail' });
   // Güçlü arka bacaklar.
   for (const [side, sx] of [['BL', -1], ['BR', 1]]) {
     ind[`thigh${side}`] = add([0.44, 1.0, 0.62, sx * 0.5, 0.88, 0.5, c.secondary], { joint: `hip${side}`, material: 'organic', role: 'thigh' });
@@ -441,9 +441,9 @@ function buildTrex(ctx) {
   }
   // Minik ön kollar (toplam uzunluk ~0.05L).
   for (const [side, sx] of [['FL', -1], ['FR', 1]]) {
-    ind[`thigh${side}`] = add([0.18, 0.36, 0.18, sx * 0.52, 1.16, -1.16, c.secondary], { joint: `hip${side}`, material: 'organic', role: 'arm' });
-    ind[`shin${side}`] = add([0.16, 0.26, 0.16, sx * 0.52, 0.98, -1.22, c.primary], { joint: `knee${side}`, material: 'organic', role: 'forearm' });
-    ind[`paw${side}`] = add([0.18, 0.12, 0.22, sx * 0.52, 0.84, -1.26, c.secondary], { joint: `ankle${side}`, material: 'organic', role: 'hand' });
+    ind[`thigh${side}`] = add([0.2, 0.38, 0.22, sx * 0.44, 1.14, -1.16, c.secondary], { joint: `hip${side}`, material: 'organic', role: 'arm' });
+    ind[`shin${side}`] = add([0.18, 0.28, 0.2, sx * 0.44, 0.95, -1.2, c.primary], { joint: `knee${side}`, material: 'organic', role: 'forearm' });
+    ind[`paw${side}`] = add([0.2, 0.14, 0.24, sx * 0.44, 0.8, -1.24, c.secondary], { joint: `ankle${side}`, material: 'organic', role: 'hand' });
   }
   // Sırt dikenleri ve desen.
   for (let i = 0; i < 5; i++) {

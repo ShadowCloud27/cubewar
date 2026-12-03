@@ -327,7 +327,8 @@ test('oyun ve eski CubeMind adaptörleri şemayı bozmaz', async () => {
 
 // Tanınabilirlik: parametrik T-Rex oranları (17.4/17.10).
 test('T-Rex oranları gerçek anatomiye yakın ve uyarısız', async () => {
-  const result = await local.design('dev buz trex', { forceLocal: true });
+  for (const query of ['trex', 'dev buz trex']) {
+  const result = await local.design(query, { forceLocal: true });
   assert.equal(result.template, 'trex');
   const { parts, partMeta } = result.model;
   const extent = (roles, axis) => {
@@ -348,7 +349,8 @@ test('T-Rex oranları gerçek anatomiye yakın ve uyarısız', async () => {
   assert.ok(tail / total >= 0.36, `kuyruk oranı ${(tail / total * 100).toFixed(1)}%`);
   assert.ok(arms / total <= 0.12, `ön kol oranı ${(arms / total * 100).toFixed(1)}%`);
   assert.ok(legs / total >= 0.18, `arka bacak oranı ${(legs / total * 100).toFixed(1)}%`);
-  assert.equal(result.warnings.some((w) => w.startsWith('T-Rex')), false, result.warnings.join(' | '));
+  assert.equal(result.warnings.length, 0, `${query}: ${result.warnings.join(' | ')}`);
+  }
 });
 
 // JSON onarımı: kod çiti, yorum, sonda virgül, tek tırnak, yarım kapanmış nesne.
