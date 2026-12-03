@@ -3,6 +3,14 @@
 Tüm önemli değişiklikler burada. Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/),
 sürümleme: [SemVer](https://semver.org/lang/tr/).
 
+## [1.9.69] — 2026-12-03
+
+### Değişiklik
+- **Zemin tek tek küplerle kazılıyor:** karo görsel olarak 6×6 küp kalıyor ama
+  her kazış tüm katmanı söküp götürmüyor; bir vuruş karonun bir alt küpünü alıyor
+  ve o küp için 1-10 küp kazanılıyor. 36 küp bitince katman çöküyor, sıradaki
+  katmana geçiliyor. Kazma vurgusu da tek küp boyutunda.
+
 ## [1.9.19] — 2026-12-02
 
 ### Değişiklik

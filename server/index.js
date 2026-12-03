@@ -584,6 +584,7 @@ function startRound(room) {
   // Zemin artık toplanacak küp kaynağı: havada uçuşan küp yok.
   room.cubes = [];
   room.ground = new Map();
+  room.groundPieces = new Map();
   room.director = createDirector();
   const rng = seedRng((map.seed || 1) * 7919 + (Date.now() % 100003));
   room.liquids = room.features?.liquids === false ? null : createLiquids(map, rng, 3);
@@ -658,6 +659,7 @@ function backToLobby(room) {
     p.pets = [];
   }
   room.ground = new Map();
+  room.groundPieces = new Map();
   syncRoom(room);
 }
 
@@ -1482,6 +1484,8 @@ async function handleMessage(room, player, msg) {
       player.cubes -= 1;
       const next = depth + 1;
       room.ground.set(key, next);
+      // Geri örülen katman tamdır: alt küp sayacı da sıfırlanır.
+      (room.groundPieces || (room.groundPieces = new Map())).set(key, GROUND.subs);
       send(player.ws, { t: 'cubes', cubes: player.cubes, amount: -1 });
       emit(room, { kind: 'groundPlaced', i: cellI, j: cellJ, remaining: next, by: player.id, x: cell.x, z: cell.z });
       return;
@@ -1511,13 +1515,25 @@ async function handleMessage(room, player, msg) {
         gain = Math.max(1, Math.round(gain * waveAt(ratio).yieldMul));
       }
       gain = Math.max(1, Math.min(10, gain));
-      const next = depth - 1;
-      room.ground.set(key, next);
+      // Karo görsel olarak 6×6 kalır ama tek tek küpler kazılır: her vuruş
+      // karonun bir alt küpünü alır, 36 alt küp bitince katman çöker.
+      const pieces = room.groundPieces || (room.groundPieces = new Map());
+      const total = GROUND.subs || 36;
+      const left = Math.max(0, (pieces.get(key) ?? total) - 1);
+      let next = depth;
+      if (left === 0) {
+        next = depth - 1;
+        room.ground.set(key, next);
+        if (next > 0) pieces.set(key, total);
+        else pieces.delete(key);
+      } else {
+        pieces.set(key, left);
+      }
       player.cubes = Math.min(MAX_CUBES, player.cubes + gain);
       player.stats.mined = (player.stats.mined || 0) + gain;
       emit(room, {
         kind: 'groundMined',
-        i: cell.i, j: cell.j, layer, depth: next, gain,
+        i: cell.i, j: cell.j, layer, depth: next, left, total, gain,
         by: player.id, x: cell.x, z: cell.z
       });
       send(player.ws, { t: 'cubes', cubes: player.cubes, amount: gain });

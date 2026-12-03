@@ -165,8 +165,11 @@ Yeni iki modül oyun mantığının **saf veri + yan etkisiz fonksiyon** kısmı
   dalga verimi ne destek paketi uygulanır; state'te `director: null` gider.
 - `place` karo merkezini `Math.round(x / GROUND.tile)` ile bulur. `placeCube`
   eski istemciler için takma ad. Kazılan katman başına 1 küp geri örülür.
-- Zemin görseli 3×3 alt küp (`SUB=3`); sunucu `tile:5` sözleşmesi değişmez,
-  kazı kazancı `GROUND.yields = [20,14,9]`.
+- Zemin görseli 6×6 alt küp (`SUB=6`, düşük kalitede 3×3); sunucu `tile:5`
+  sözleşmesi değişmez. Kazı katman katman değil **küp küp** ilerler:
+  `room.groundPieces` karonun kalan alt küpünü tutar (`GROUND.subs = 36`),
+  her kazış 1-10 küp verir, 36 küp bitince `room.ground` derinliği artar.
+  İstemci `groundMined` mesajındaki `left/total` ile alt küpleri tek tek gizler.
 - İstemci: `npcSay`, `npcTradeResult`, `questUpdate/questDone/questClaimed`,
   `director`, `supplyDrop`, `breath` handler'ları `main.js` içinde. Yeni mesaj
   eklerken `net.on` tarafını da yaz.

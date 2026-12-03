@@ -249,13 +249,25 @@ export class World {
     return best;
   }
 
+  // Vurgu artık tüm karoyu değil, sıradaki tek küpü gösterir.
   highlightGround(target) {
     const h = this.groundHighlight;
     if (!h) return;
     if (!target) { h.visible = false; return; }
-    const depth = (this.layerCount || 3) - this.groundRemaining(target.i, target.j);
+    const layers = this.layerCount || 3;
+    const depth = Math.max(0, Math.min(layers - 1, layers - this.groundRemaining(target.i, target.j)));
+    const cell = this.groundTiles?.get(this.groundKey(target.i, target.j));
+    const sub = this.subCount || 6;
+    const size = this.subSize || 5 / sub;
+    let px = target.x, pz = target.z;
+    const idx = cell?.order?.[depth]?.[cell?.gone?.[depth] || 0];
+    if (Number.isInteger(idx)) {
+      const sx = idx % sub, sz = Math.floor(idx / sub);
+      px = cell.x + (sx + 0.5 - sub / 2) * size;
+      pz = cell.z + (sz + 0.5 - sub / 2) * size;
+    }
     h.visible = true;
-    h.position.set(target.x, -depth * 0.55 + 0.035, target.z);
+    h.position.set(px, -depth * (this.layerThick || 0.55) + 0.035, pz);
   }
 
   hideGroundTile(i, j, layer) {
@@ -266,6 +278,7 @@ export class World {
     const slots = cell.slots[layer];
     if (!inst || !slots || !slots.length) return false;
     cell.hidden.add(layer);
+    if (cell.gone) cell.gone[layer] = slots.length;
     const m = new THREE.Matrix4().makeScale(0.0001, 0.0001, 0.0001);
     for (const idx of slots) inst.setMatrixAt(idx, m);
     inst.instanceMatrix.needsUpdate = true;
@@ -273,8 +286,45 @@ export class World {
     return true;
   }
 
-  groundMined(i, j, layer, gain = 5, incoming = false) {
-    const removed = this.hideGroundTile(i, j, layer);
+  // Katmandan tek tek alt küp eksiltir (karo 6×6 görünümünü korur).
+  hideGroundPieces(i, j, layer, hiddenCount) {
+    const cell = this.groundTiles?.get(this.groundKey(i, j));
+    const layers = this.layerCount || 3;
+    if (!cell || !Number.isInteger(layer) || layer < 0 || layer >= layers) return false;
+    const inst = this.groundMeshes[layer];
+    const slots = cell.slots?.[layer];
+    const order = cell.order?.[layer] || slots;
+    if (!inst || !slots || !slots.length) return false;
+    const subs = slots.length;
+    const target = Math.max(0, Math.min(subs, Math.round(hiddenCount)));
+    const done = cell.gone?.[layer] || 0;
+    if (target <= done) return false;
+    const m = new THREE.Matrix4().makeScale(0.0001, 0.0001, 0.0001);
+    for (let n = done; n < target; n++) {
+      const slot = slots[order[n]];
+      if (Number.isInteger(slot)) inst.setMatrixAt(slot, m);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    if (cell.gone) cell.gone[layer] = target;
+    if (target >= subs && !cell.hidden.has(layer)) {
+      cell.hidden.add(layer);
+      this.groundRemoved.set(this.groundKey(i, j), (this.groundRemoved.get(this.groundKey(i, j)) || 0) + 1);
+    }
+    return true;
+  }
+
+  groundMined(i, j, layer, gain = 5, incoming = false, left, total) {
+    const known = Number.isFinite(left) && Number.isFinite(total) && total > 0;
+    let removed;
+    if (known) {
+      // Sunucu o katmanda kaç alt küp kaldığını gönderir; istemci kendi
+      // ızgarasına (6×6 ya da düşük kalitede 3×3) oranlar.
+      const subs = (this.subCount || 6) ** 2;
+      const done = Math.ceil(((total - left) / total) * subs);
+      removed = this.hideGroundPieces(i, j, layer, left <= 0 ? subs : done);
+    } else {
+      removed = this.hideGroundTile(i, j, layer);
+    }
     const cell = this.groundTiles?.get(this.groundKey(i, j));
     if (!removed || !cell) return;
     // Kazılan katmanın küpleri oyuncuya doğru uçar; böylece "yerden eksildi,
@@ -334,6 +384,7 @@ export class World {
     const slots = cell.slots[layer];
     if (!inst || !slots || !slots.length) return false;
     cell.hidden.delete(layer);
+    if (cell.gone) cell.gone[layer] = 0;
     const sub = this.subCount || 3;
     const subSize = this.subSize || (this.tileSize || 5) / sub;
     const thick = this.layerThick || 0.55;
@@ -884,7 +935,7 @@ export class World {
           if ((o.y || 0) > 0.5) continue; // havadaki platform zeminin altını kesmez
           if (Math.abs(x - o.x) < o.w / 2 + TILE * 0.45 && Math.abs(z - o.z) < o.d / 2 + TILE * 0.45) { blocked = true; break; }
         }
-        if (!blocked) cells.push({ i, j, x, z, slots: [[], [], []], hidden: new Set() });
+        if (!blocked) cells.push({ i, j, x, z, slots: [[], [], []], order: [[], [], []], gone: [0, 0, 0], hidden: new Set() });
       }
     }
 
@@ -928,6 +979,25 @@ export class World {
       this.groundMeshes.push(inst);
     }
     for (const cell of cells) this.groundTiles.set(cell.i + ',' + cell.j, cell);
+    // Küpler tek tek kazılır: hangi alt küpün önce gideceğini hücreye özgü
+    // tohumlu karıştırma belirler (her istemcide aynı sıra, dağınık görünüm).
+    for (const cell of cells) {
+      for (let layer = 0; layer < LAYERS; layer++) {
+        // Sıra yerel küp indekslerini tutar (0..subs-1); instance indeksi
+        // cell.slots[layer][yerel] ile bulunur.
+        const order = cell.slots[layer].map((_, n) => n);
+        let seed = (cell.i * 73856093) ^ (cell.j * 19349663) ^ (layer * 83492791) ^ 0x9e3779b9;
+        for (let n = order.length - 1; n > 0; n--) {
+          seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+          const r = ((seed >>> 8) & 0xffff) / 0x10000;
+          const k = Math.floor(r * (n + 1));
+          const t = order[n];
+          order[n] = order[k];
+          order[k] = t;
+        }
+        cell.order[layer] = order;
+      }
+    }
 
     // Karo aralarını belli eden ince ışıklı ızgara.
     const grid = new THREE.GridHelper(map.radius * 2, Math.floor((map.radius * 2) / TILE), t.accent, t.accent);
@@ -948,8 +1018,8 @@ export class World {
 
     // Kazma hedefi vurgusu
     this.groundHighlight = new THREE.Mesh(
-      new THREE.BoxGeometry(TILE - 0.22, 0.06, TILE - 0.22),
-      new THREE.MeshBasicMaterial({ color: t.accent, transparent: true, opacity: 0.3, depthWrite: false })
+      new THREE.BoxGeometry(SUB_SIZE - 0.1, 0.06, SUB_SIZE - 0.1),
+      new THREE.MeshBasicMaterial({ color: t.accent, transparent: true, opacity: 0.45, depthWrite: false })
     );
     this.groundHighlight.visible = false;
     this.groundHighlight.renderOrder = 2;

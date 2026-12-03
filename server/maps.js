@@ -4,7 +4,8 @@ export const GROUND = {
   tile: 5,          // karo kenarı (dünya birimi)
   layers: 3,        // üst / orta / alt katman
   thickness: 0.35,  // her katmanın kalınlığı
-  yields: [20, 14, 9] // katman başına düşen küp (üstten alta): her kazış 15-20 küp
+  subs: 36,         // katman başına alt küp (6×6): her kazış bir alt küpü alır
+  yields: [20, 14, 9] // eski katman verimi (geriye dönük uyumluluk)
 };
 
 function mulberry32(a) {

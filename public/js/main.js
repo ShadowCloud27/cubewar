@@ -1905,7 +1905,7 @@ function onEvent(ev) {
       addFeed(`🌀 ${escapeHtml(ev.by || 'Oyuncu')} portal kurdu${ev.linked ? ' · bağlandı' : ''}`);
       break;
     case 'groundMined':
-      world.groundMined(ev.i, ev.j, ev.layer, ev.gain, ev.by !== app.myId);
+      world.groundMined(ev.i, ev.j, ev.layer, ev.gain, ev.by !== app.myId, ev.left, ev.total);
       if (ev.by === app.myId) hitMarker('+' + ev.gain, false);
       break;
     case 'groundBlast':
