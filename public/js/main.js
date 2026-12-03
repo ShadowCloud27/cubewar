@@ -1106,6 +1106,20 @@ function drawModelPreview(canvas, parts) {
   }
 }
 
+// Basit model kalite puanı: parça sayısı, renk çeşitliliği ve simetri.
+function modelQuality(parts) {
+  if (!Array.isArray(parts) || !parts.length) return 0;
+  const colors = new Set(parts.map((p) => p[6])).size;
+  let symmetric = 0;
+  for (const p of parts) {
+    if (p[3] > 0.05 && parts.some((q) => Math.abs(q[3] + p[3]) < 0.05 && Math.abs(q[4] - p[4]) < 0.05 && Math.abs(q[5] - p[5]) < 0.05)) symmetric++;
+  }
+  const countScore = Math.min(1, parts.length / 55);
+  const colorScore = Math.min(1, colors / 5);
+  const symmetryScore = Math.min(1, (symmetric / parts.length) * 2.2);
+  return Math.round(Math.min(100, countScore * 40 + colorScore * 30 + symmetryScore * 30));
+}
+
 function renderCraftResult(res) {
   const card = $('#aiCard');
   if (!card) return;
@@ -1139,6 +1153,7 @@ function renderCraftResult(res) {
         <span title="Bu üretim için gereken küp">${spec.cost ?? res.cost ?? '?'} küp</span>
         ${Array.isArray(spec.palette) ? `<span class="palette">${spec.palette.map((c) => `<i style="background:${escapeHtml(c)}"></i>`).join('')}</span>` : ''}
         ${spec.procedural ? '<span>✨ CubeMind özgün model</span>' : ''}
+        ${Array.isArray(spec.parts) ? `<span title="Parça, renk ve simetri puanı">Kalite %${modelQuality(spec.parts)}</span>` : ''}
       </div>
       <div class="build-bar"><i style="width:${pct}%"></i></div>
       <p class="build-note">${
