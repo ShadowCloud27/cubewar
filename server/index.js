@@ -1498,7 +1498,7 @@ async function handleMessage(room, player, msg) {
       if (!cell) return;
       if (Math.hypot(cell.x - player.pos.x, cell.z - player.pos.z) > 7.5) return;
       const now = Date.now();
-      if (now - (player.lastMine || 0) < 170) return;
+      if (now - (player.lastMine || 0) < 100) return;
       const key = groundKey(cell.i, cell.j);
       const depth = room.ground.get(key) ?? GROUND.layers;
       if (depth <= 0) return;

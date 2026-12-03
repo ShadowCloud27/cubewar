@@ -364,9 +364,9 @@ export class World {
         rx: Math.random() * 3, ry: Math.random() * 3, rz: Math.random() * 3,
         rvx: (Math.random() - 0.5) * 8, rvy: (Math.random() - 0.5) * 8
       };
-      // Sıralı kalkış: her küp bir öncekinden ~90 ms sonra hareket eder.
-      const delay = n * 0.09;
-      this.debris.push({ mesh, chunks: [chunk], life: 2.0 + delay, maxLife: 2.0, homing: true, delay, elapsed: 0 });
+      // Sıralı kalkış: her küp bir öncekinden ~45 ms sonra hareket eder.
+      const delay = n * 0.045;
+      this.debris.push({ mesh, chunks: [chunk], life: 1.4 + delay, maxLife: 1.4, homing: true, delay, elapsed: 0 });
     }
   }
 
@@ -496,8 +496,8 @@ export class World {
           // Oyuncuya çekilir: yerden alınan küpler envantere "akar".
           const dx = target.x - c.x, dy = target.y + 1.15 - c.y, dz = target.z - c.z;
           const len = Math.hypot(dx, dy, dz) || 1;
-          // Yavaş ve tek tek: düşük çekim, daha yumuşak sönüm.
-          const pull = 12;
+          // Tek tek ama hızlı: güçlü çekim, yumuşak sönüm.
+          const pull = 22;
           c.vx += (dx / len) * pull * dt;
           c.vy += (dy / len) * pull * dt;
           c.vz += (dz / len) * pull * dt;

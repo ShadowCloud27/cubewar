@@ -1327,7 +1327,7 @@ function updateMining() {
   world.highlightGround(target);
   world.local.digging = !!target;
   if (target && performance.now() >= app.nextMine) {
-    app.nextMine = performance.now() + 190;
+    app.nextMine = performance.now() + 120;
     net.send('mine', { i: target.i, j: target.j });
     sfx.mine();
     const hp = app.settings?.mineProfile === 'light' ? 3 : app.settings?.mineProfile === 'heavy' ? 10 : 6;

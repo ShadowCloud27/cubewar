@@ -3,6 +3,13 @@
 Tüm önemli değişiklikler burada. Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/),
 sürümleme: [SemVer](https://semver.org/lang/tr/).
 
+## [1.9.70] — 2026-12-03
+
+### Değişiklik
+- **Küp toplama hızlandı:** kazma temposu istemcide 190→120 ms, sunucuda
+  170→100 ms'ye indi; toplanan küplerin oyuncuya uçuşu da hızlandı (daha güçlü
+  çekim, kısa gecikme, 2.0→1.4 s ömür). Tek tek toplama hissi korunuyor.
+
 ## [1.9.69] — 2026-12-03
 
 ### Değişiklik

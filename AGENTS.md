@@ -169,6 +169,7 @@ Yeni iki modül oyun mantığının **saf veri + yan etkisiz fonksiyon** kısmı
   sözleşmesi değişmez. Kazı katman katman değil **küp küp** ilerler:
   `room.groundPieces` karonun kalan alt küpünü tutar (`GROUND.subs = 36`),
   her kazış 1-10 küp verir, 36 küp bitince `room.ground` derinliği artar.
+  Kazma temposu: istemci 120 ms, sunucu 100 ms (v1.9.70); küp uçuşu hızlı.
   İstemci `groundMined` mesajındaki `left/total` ile alt küpleri tek tek gizler.
 - İstemci: `npcSay`, `npcTradeResult`, `questUpdate/questDone/questClaimed`,
   `director`, `supplyDrop`, `breath` handler'ları `main.js` içinde. Yeni mesaj
