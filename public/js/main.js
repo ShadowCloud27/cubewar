@@ -1655,6 +1655,7 @@ function onEvent(ev) {
       }
       break;
     case 'respawn':
+      if (ev.x != null) world.ring?.(ev.x, ev.y, ev.z, 0x6ee7a8, 2.0);
       if (ev.id === app.myId) {
         stopRespawnCountdown();
         hideOverlay();
