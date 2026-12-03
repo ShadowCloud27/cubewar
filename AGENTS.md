@@ -171,6 +171,8 @@ Yeni iki modül oyun mantığının **saf veri + yan etkisiz fonksiyon** kısmı
   her kazış 1-10 küp verir, 36 küp bitince `room.ground` derinliği artar.
   Kazma temposu: istemci 120 ms, sunucu 100 ms (v1.9.70); küp uçuşu hızlı.
   İstemci `groundMined` mesajındaki `left/total` ile alt küpleri tek tek gizler.
+  Voxel küp boyutu: yerden toplanan küpün (5/6 m) 1/4'ü (5/24 m); modeller her
+  kenara 4 küp sığacak kadar detaylı (v1.9.71).
 - İstemci: `npcSay`, `npcTradeResult`, `questUpdate/questDone/questClaimed`,
   `director`, `supplyDrop`, `breath` handler'ları `main.js` içinde. Yeni mesaj
   eklerken `net.on` tarafını da yaz.

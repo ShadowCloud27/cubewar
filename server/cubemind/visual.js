@@ -259,9 +259,9 @@ function finishModel(ctx, rig) {
     part[0] *= scale; part[1] *= scale; part[2] *= scale;
     part[3] *= scale; part[4] *= scale; part[5] *= scale;
   }
-  // Parçalar yerden toplanan küplerin (5/6 m) boyutunda voxel küplerden oluşsun:
-  // büyük parçalar VOXEL'in katlarına yuvarlanır, küçük detaylar olduğu gibi kalır.
-  const VOXEL = 5 / 6;
+  // Parçalar yerden toplanan küplerin (5/6 m) boyutunun 1/4'ü kadar voxel küplerden
+  // oluşsun: her kenara 4 küp sığar, modeller daha detaylı ve oranlı görünür.
+  const VOXEL = 5 / 24;
   for (const part of ctx.parts) {
     for (let i = 0; i < 3; i++) {
       if (part[i] >= VOXEL * 0.5) {

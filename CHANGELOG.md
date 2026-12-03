@@ -3,6 +3,14 @@
 Tüm önemli değişiklikler burada. Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/),
 sürümleme: [SemVer](https://semver.org/lang/tr/).
 
+## [1.9.71] — 2026-12-03
+
+### Değişiklik
+- **Voxel küp boyutu inceltildi:** modeller artık yerden toplanan küpün (5/6 m)
+  kenarına 4 küp sığacak kadar küçük voxel küplerden (5/24 m) inşa ediliyor.
+  Car/bazuka gibi modeller daha detaylı ve oranlı; istemci voxel üst sınırı
+  96→1024'e çıkarıldı.
+
 ## [1.9.70] — 2026-12-03
 
 ### Değişiklik

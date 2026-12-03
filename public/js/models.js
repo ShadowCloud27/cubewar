@@ -386,9 +386,9 @@ const M = {
 // Renk kısaltmalarında güvenli olmayan anahtarlar (C.olive / C.bone) için yedek.
 const SAFE = (v) => (typeof v === 'number' ? v : 0x6d7788);
 
-// Yerden toplanan küplerin boyutu (5/6 m). Modeller bu küplerden inşa edilir:
-// her parça, bu boyutta voxel küplerden oluşan bir ızgara olarak çizilir.
-const VOXEL = 5 / 6;
+// Yerden toplanan küplerin (5/6 m) boyutunun 1/4'ü kadar voxel küplerden inşa edilir:
+// her kenara 4 küp sığar, modeller daha detaylı ve oranlı görünür.
+const VOXEL = 5 / 24;
 
 export function buildVoxelModel(nameOrParts, { glow = 0x35d0ff, scale = 1, center = false, voxelSize = null } = {}) {
   // Dinamik voxel boyutu: kalite profiline göre çözünürlük ayarlanır.
@@ -425,8 +425,8 @@ export function buildVoxelModel(nameOrParts, { glow = 0x35d0ff, scale = 1, cente
     const nh = Math.max(1, Math.round(h / V));
     const nd = Math.max(1, Math.round(d / V));
     const total = nw * nh * nd;
-    // Performans için çok parçalı gövdeleri makul tut: 96 voxel üstü tek blok.
-    if (total <= 1 || total > 96 || (w < V * 0.5 && h < V * 0.5 && d < V * 0.5)) {
+    // Performans için çok parçalı gövdeleri makul tut: 1024 voxel üstü tek blok.
+    if (total <= 1 || total > 1024 || (w < V * 0.5 && h < V * 0.5 && d < V * 0.5)) {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       mesh.position.set(x, y, z);
       mesh.castShadow = true;
