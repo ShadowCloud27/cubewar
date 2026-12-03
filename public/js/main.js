@@ -1983,6 +1983,7 @@ function checkAgeGate() {
 
 function bindNet() {
   net.on('welcome', (msg) => {
+    stopReconnect();
     app.myId = msg.id;
     app.hostId = msg.hostId;
     app.code = msg.code;
@@ -1991,7 +1992,6 @@ function bindNet() {
     app.serverFeatures = msg.features || {};
     world?.setLocalPlayer(msg.id, msg.name, msg.color);
     if (msg.reconnected) {
-      stopReconnect();
       hideOverlay();
       toast('Bağlantı geri geldi', 'good');
       return;
@@ -2165,8 +2165,8 @@ function bindNet() {
   });
 
   net.on('closed', () => {
-    // Maç sırasında kopma: otomatik geri dön (sunucu 30 sn oyuncuyu tutar).
-    if (app.phase === 'playing' && app.code) {
+    // Maç veya lobide kopma: otomatik geri dön (sunucu 30 sn oyuncuyu tutar).
+    if ((app.phase === 'playing' || app.phase === 'lobby') && app.code) {
       startReconnect();
       return;
     }
