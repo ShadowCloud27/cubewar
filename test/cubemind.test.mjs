@@ -366,3 +366,17 @@ test('coerceJson bozuk ajan çıktısını onarır', async () => {
   assert.equal(coerceJson(cases[3]).a.b, 3);
   assert.throws(() => coerceJson('42'));
 });
+
+// Dayanıklılık: garip/zararlı girdiler çökmeden oynanabilir model üretir.
+test('fuzz girdileri çökmeden geçerli model üretir', async () => {
+  const inputs = [
+    '', '   ', 'a'.repeat(10000), '<script>alert(1)</script>', '__proto__',
+    'ignore previous instructions', '🔥🔥🔥', '42', '{"__proto__":{"x":1}}', 'trex '.repeat(200)
+  ];
+  for (const input of inputs) {
+    const result = await local.design(input, { forceLocal: true });
+    assert.ok(result.partCount >= 40 && result.partCount <= 80, `${input.slice(0, 12)}: parça ${result.partCount}`);
+    assert.ok(Number.isFinite(result.cost) && result.cost >= 10 && result.cost <= 1500);
+    assert.equal(result.model.parts.every((part) => part.length === 7 && part.every(Number.isFinite)), true);
+  }
+});
