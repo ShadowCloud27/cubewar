@@ -1553,6 +1553,17 @@ function bindLookAndFire() {
   $('#lookChip')?.addEventListener('click', () => canvas.requestPointerLock?.());
 }
 
+function toggleViewMode() {
+  if (!world) return;
+  const mode = world.toggleView();
+  const btn = $('#viewBtn');
+  if (btn) {
+    btn.textContent = mode === 'first' ? '🧍' : '👁';
+    btn.title = mode === 'first' ? 'Üçüncü şahıs (V)' : 'Birinci şahıs (V)';
+  }
+  toast(mode === 'first' ? 'Birinci şahıs bakış · nişangah merkezde' : 'Üçüncü şahıs bakış', 'info');
+}
+
 function bindKeys() {
   window.addEventListener('keydown', (e) => {
     const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || '');
@@ -1571,6 +1582,11 @@ function bindKeys() {
     if (e.code === 'KeyE') {
       e.preventDefault();
       beginMining();
+      return;
+    }
+    if (e.code === 'KeyV' && !e.repeat) {
+      e.preventDefault();
+      toggleViewMode();
       return;
     }
     if (e.code === 'KeyM' && !e.repeat) {
@@ -2444,6 +2460,7 @@ function bindSettingsScreen() {
   });
 
   $('#hudSettingsBtn')?.addEventListener('click', () => openSettings('hud'));
+  $('#viewBtn')?.addEventListener('click', toggleViewMode);
 }
 
 // ---------------------------------------------------------------- açık odalar (online)

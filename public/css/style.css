@@ -3061,3 +3061,36 @@ html[data-motion="off"] #platform::before { animation: none; }
   background: radial-gradient(circle at 50% 40%, rgba(53, 208, 255, 0.16), rgba(8, 12, 22, 0.92));
   border: 1px solid rgba(53, 208, 255, 0.25);
 }
+
+/* ======================= NİŞANGAH (her iki bakış) ======================= */
+.crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 34px;
+  height: 34px;
+  transform: translate(-50%, -50%);
+  z-index: 6;
+  pointer-events: none;
+  filter: drop-shadow(0 0 4px rgba(0, 0, 0, 0.75));
+}
+.crosshair i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  margin: -2.5px 0 0 -2.5px;
+  border-radius: 50%;
+  background: #b9f4ff;
+  box-shadow: 0 0 8px rgba(53, 208, 255, 0.95);
+}
+.crosshair b {
+  position: absolute;
+  background: rgba(210, 248, 255, 0.92);
+  box-shadow: 0 0 6px rgba(53, 208, 255, 0.7);
+}
+.crosshair b:nth-of-type(1) { left: 50%; top: 0; width: 2px; height: 9px; margin-left: -1px; }
+.crosshair b:nth-of-type(2) { left: 50%; bottom: 0; width: 2px; height: 9px; margin-left: -1px; }
+.crosshair b:nth-of-type(3) { top: 50%; left: 0; height: 2px; width: 9px; margin-top: -1px; }
+.crosshair b:nth-of-type(4) { top: 50%; right: 0; height: 2px; width: 9px; margin-top: -1px; }

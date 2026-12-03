@@ -78,6 +78,7 @@ export class World {
     this.myId = null;
     this.camYaw = 0;
     this.camPitch = 0.26;
+    this.viewMode = 'third'; // 'third' | 'first' (FPV)
     this.aim = 0;        // 0 = normal, 1 = tam nisan
     this.aimTarget = 0;
 
@@ -1913,6 +1914,17 @@ function assignCubeType(rnd) {
     this.aimTarget = on ? 1 : 0;
   }
 
+  // Birinci / üçüncü şahıs arasında geçiş.
+  setViewMode(mode) {
+    this.viewMode = mode === 'first' ? 'first' : 'third';
+    if (this.me) this.me.group.visible = this.local.alive && this.viewMode !== 'first';
+    return this.viewMode;
+  }
+
+  toggleView() {
+    return this.setViewMode(this.viewMode === 'first' ? 'third' : 'first');
+  }
+
   getAimDir() {
     const cp = Math.cos(this.camPitch);
     return new THREE.Vector3(
@@ -2229,7 +2241,7 @@ function assignCubeType(rnd) {
       const L = this.local;
       this.me.group.position.copy(L.pos);
       this.me.group.rotation.y = L.yaw;
-      this.me.group.visible = L.alive;
+      this.me.group.visible = L.alive && this.viewMode !== 'first';
       const moving = L.speed > 0.7;
       if (this.fireTimer > 0) this.fireTimer = Math.max(0, this.fireTimer - dt);
       this.me.update(dt, {
@@ -2265,46 +2277,69 @@ function assignCubeType(rnd) {
     this.bobTime += dt * (2.4 + L.speed * 0.85) * (stride > 0.05 ? 1 : 0.15);
     const bobY = Math.sin(this.bobTime * 2) * 0.035 * stride;
     const bobX = Math.cos(this.bobTime) * 0.028 * stride;
-    const target = this.tmp.set(L.pos.x, L.pos.y + 1.5 - L.stance + bobY - (L.landDip || 0) * 0.6, L.pos.z);
-    // Sag tik scope: kamera yaklasir + FOV daralir
     this.aim += (this.aimTarget - this.aim) * (1 - Math.exp(-dt * 12));
     this.cameraKick *= Math.exp(-dt * 11);
-    target.y += this.cameraKick * 0.045;
-    // Nisanda kamera omuza kayar, karakter nisangahi kapatmaz
-    const aimRightX = Math.cos(this.camYaw);
-    const aimRightZ = -Math.sin(this.camYaw);
-    target.x += aimRightX * (0.75 * this.aim + bobX);
-    target.z += aimRightZ * (0.75 * this.aim + bobX);
-    target.y += 0.12 * this.aim;
-    const dist = 7.4 - 1.4 * this.aim;
-    const cp = Math.cos(this.camPitch);
-    const desired = new THREE.Vector3(
-              target.x + Math.sin(this.camYaw) * cp * dist,
+    const speedFov = clamp((L.speed - 6.1) * 1.4, 0, 5.5) + (L.dashing ? 3.5 : 0);
+    let fov;
+
+    if (this.viewMode === 'first') {
+      // FPV: göz hizasından doğrudan nişan yönüne bak.
+      const eye = this.tmp.set(
+        L.pos.x,
+        L.pos.y + 1.62 - (L.stance || 0) * 0.55 + bobY * 0.6 - (L.landDip || 0) * 0.25 + this.cameraKick * 0.04,
+        L.pos.z
+      );
+      this.camera.position.lerp(eye, 1 - Math.exp(-dt * 30));
+      if (!Number.isFinite(this.camera.position.x)) this.camera.position.copy(eye);
+      if (this.shake > 0.001) {
+        this.shake *= Math.pow(0.02, dt);
+        this.camera.position.x += (Math.random() - 0.5) * this.shake * 0.6;
+        this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.6;
+      }
+      const dir = this.getAimDir();
+      this.camera.lookAt(
+        this.camera.position.x + dir.x * 10,
+        this.camera.position.y + dir.y * 10,
+        this.camera.position.z + dir.z * 10
+      );
+      fov = (this.baseFov || 62) + 12 - (this.aim > 0.001 ? 18 * this.aim : 0) + speedFov * 0.5 * (1 - this.aim);
+    } else {
+      const target = this.tmp.set(L.pos.x, L.pos.y + 1.5 - L.stance + bobY - (L.landDip || 0) * 0.6, L.pos.z);
+      target.y += this.cameraKick * 0.045;
+      // Nisanda kamera omuza kayar, karakter nisangahi kapatmaz
+      const aimRightX = Math.cos(this.camYaw);
+      const aimRightZ = -Math.sin(this.camYaw);
+      target.x += aimRightX * (0.75 * this.aim + bobX);
+      target.z += aimRightZ * (0.75 * this.aim + bobX);
+      target.y += 0.12 * this.aim;
+      const dist = 7.4 - 1.4 * this.aim;
+      const cp = Math.cos(this.camPitch);
+      const desired = new THREE.Vector3(
+        target.x + Math.sin(this.camYaw) * cp * dist,
         target.y + Math.sin(this.camPitch) * dist + 0.55 + this.cameraKick * 0.08,
         target.z + Math.cos(this.camYaw) * cp * dist
-    );
-    const safe = this.cameraSafe(target, desired);
-    // Yumusak kamera takibi
-    const k = 1 - Math.exp(-dt * 12);
-    this.camera.position.lerp(safe, k);
-    // Guvenlik: bozulan kamera degerini toparla
-    if (!Number.isFinite(this.camera.position.x)) this.camera.position.copy(safe);
+      );
+      const safe = this.cameraSafe(target, desired);
+      const k = 1 - Math.exp(-dt * 12);
+      this.camera.position.lerp(safe, k);
+      if (!Number.isFinite(this.camera.position.x)) this.camera.position.copy(safe);
 
-    if (this.shake > 0.001) {
-      this.shake *= Math.pow(0.02, dt);
-      this.camera.position.x += (Math.random() - 0.5) * this.shake;
-      this.camera.position.y += (Math.random() - 0.5) * this.shake;
-      this.camera.position.z += (Math.random() - 0.5) * this.shake;
+      if (this.shake > 0.001) {
+        this.shake *= Math.pow(0.02, dt);
+        this.camera.position.x += (Math.random() - 0.5) * this.shake;
+        this.camera.position.y += (Math.random() - 0.5) * this.shake;
+        this.camera.position.z += (Math.random() - 0.5) * this.shake;
+      }
+
+      this.camera.lookAt(target.x, target.y + 0.1 * (1 - this.aim), target.z);
+      fov = (this.baseFov || 62) - (this.aim > 0.001 ? 26 * this.aim : 0) + speedFov * (1 - this.aim);
     }
 
-    const speedFov = clamp((L.speed - 6.1) * 1.4, 0, 5.5) + (L.dashing ? 3.5 : 0);
-    const fov = (this.baseFov || 62) - (this.aim > 0.001 ? 26 * this.aim : 0) + speedFov * (1 - this.aim);
     if (Math.abs(this.camera.fov - fov) > 0.01) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
     }
 
-    this.camera.lookAt(target.x, target.y + 0.1 * (1 - this.aim), target.z);
     // hafif kamera eğimi: yana koşarken yatma, inişte öne çökme
     const rollTarget = clamp(-L.strafe * 0.055 - (L.landDip || 0) * 0.1, -0.1, 0.1);
     this.camRoll += (rollTarget - this.camRoll) * (1 - Math.exp(-dt * 9));

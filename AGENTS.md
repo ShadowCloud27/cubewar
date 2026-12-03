@@ -208,10 +208,11 @@ Yeni iki modül oyun mantığının **saf veri + yan etkisiz fonksiyon** kısmı
   harita adıdır.
 - Karakter yönelimi `public/js/motion.js` içinde saf fonksiyonlardır:
   `facingYaw` (dururken son gidilen yön, koşarken hareket, nişanda hedef), `strafeLean`,
+  FPV/TPP geçişi `world.toggleView()` ve HUD'daki `#viewBtn` / `V` tuşu; nişangah `#crosshair`.
   `turnLean`, `stepInterval`, `angleDelta`, `lerpAngle`. `world.updateLocal` bunları
   `character.update`'e `aimOffset/strafe/turnRate` olarak geçirir.
 - `character.update` gövde yatışını `leanSide` yayıyla yumuşatır; kafa `aimOffset`
   ile hedefe bakar. `world.firePulse` ateş tepmesi + kamera kick'i verir; `sendFire`
   doğrudan `fireTimer` yazmaz, `world.firePulse()` çağırır.
-- `sw.js` kabuk sürümü `v4-67`; `motion.js` önbelleğe eklendi. Yeni istemci modülü
+- `sw.js` kabuk sürümü `v4-68`; `motion.js` önbelleğe eklendi. Yeni istemci modülü
   eklendiğinde kabuk listesini ve sürümü güncelle.
