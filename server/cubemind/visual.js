@@ -145,7 +145,8 @@ function addDetail(ctx, rig, target) {
     const half = [pw / 2, ph / 2, pd / 2];
     const dHalf = [dims[0] / 2, dims[1] / 2, dims[2] / 2];
     const pos = [px, py, pz];
-    pos[axis] = [px, py, pz][axis] + sign * (half[axis] + dHalf[axis] - 0.008);
+    // Voxel yuvarlamasından sonra da bağlı kalsın: en az 8 cm gömme.
+    pos[axis] = [px, py, pz][axis] + sign * (half[axis] + dHalf[axis] - 0.08);
     for (let i = 0; i < 3; i++) {
       if (i === axis) continue;
       pos[i] += (rng() * 2 - 1) * Math.max(0, half[i] - dHalf[i]) * 0.7;
@@ -160,7 +161,9 @@ function addDetail(ctx, rig, target) {
     attachToJoint(rig, joint, detailIndex);
 
     const remaining = target - ctx.parts.length;
-    const canMirror = ctx.symmetric && Math.abs(pos[0]) > 0.02 && remaining >= 2;
+    // Ayna parçası ancak aynı gövde parçasının x aralığına düşüyorsa bağlı kalır.
+    const mirrorInside = -pos[0] >= px - pw / 2 - dHalf[0] && -pos[0] <= px + pw / 2 + dHalf[0];
+    const canMirror = ctx.symmetric && Math.abs(pos[0]) > 0.02 && remaining >= 2 && mirrorInside;
     if (canMirror) {
       const mirroredJoint = mirrorJoint(joint);
       const mirrorIndex = addPart(ctx, [
@@ -170,6 +173,59 @@ function addDetail(ctx, rig, target) {
     } else if (ctx.symmetric && remaining === 1 && Math.abs(pos[0]) <= 0.02) {
       // Tam simetri için son detay merkezde kalır.
       break;
+    }
+  }
+}
+
+// Kopuk parça gruplarını en büyük gövdeye taşıyarak tek parça haline getirir.
+function weldParts(parts) {
+  const n = parts.length;
+  if (n < 2) return;
+  const boxOf = (p) => ({
+    x0: p[3] - p[0] / 2, x1: p[3] + p[0] / 2,
+    y0: p[4] - p[1] / 2, y1: p[4] + p[1] / 2,
+    z0: p[5] - p[2] / 2, z1: p[5] + p[2] / 2
+  });
+  const touch = (a, b) => {
+    const A = boxOf(a); const B = boxOf(b);
+    return A.x0 <= B.x1 + 0.015 && A.x1 + 0.015 >= B.x0
+      && A.y0 <= B.y1 + 0.015 && A.y1 + 0.015 >= B.y0
+      && A.z0 <= B.z1 + 0.015 && A.z1 + 0.015 >= B.z0;
+  };
+  const seen = new Set();
+  const groups = [];
+  for (let i = 0; i < n; i++) {
+    if (seen.has(i)) continue;
+    const stack = [i]; const group = [];
+    seen.add(i);
+    while (stack.length) {
+      const current = stack.pop();
+      group.push(current);
+      for (let j = 0; j < n; j++) {
+        if (!seen.has(j) && touch(parts[current], parts[j])) {
+          seen.add(j); stack.push(j);
+        }
+      }
+    }
+    groups.push(group);
+  }
+  if (groups.length <= 1) return;
+  groups.sort((a, b) => b.length - a.length);
+  const main = groups[0];
+  for (const group of groups.slice(1)) {
+    let best = null;
+    for (const i of group) for (const j of main) {
+      const d = (parts[i][3] - parts[j][3]) ** 2 + (parts[i][4] - parts[j][4]) ** 2 + (parts[i][5] - parts[j][5]) ** 2;
+      if (!best || d < best.d) best = { d, i, j };
+    }
+    if (!best) continue;
+    const dx = parts[best.j][3] - parts[best.i][3];
+    const dy = parts[best.j][4] - parts[best.i][4];
+    const dz = parts[best.j][5] - parts[best.i][5];
+    for (const i of group) {
+      parts[i][3] = Math.round((parts[i][3] + dx) * 100) / 100;
+      parts[i][4] = Math.round((parts[i][4] + dy) * 100) / 100;
+      parts[i][5] = Math.round((parts[i][5] + dz) * 100) / 100;
     }
   }
 }
@@ -216,6 +272,9 @@ function finishModel(ctx, rig) {
   for (const joint of rig.joints) {
     joint.pivot = joint.pivot.map((value) => value * scale);
   }
+
+  // Voxel yuvarlamasından sonra kopan küçük grupları en yakın gövdeye kaynat.
+  weldParts(ctx.parts);
 
   // Yere basan modellerde en alt parça tam y=0'a oturur.
   const grounded = applied.grounded !== false && !plan.held;
