@@ -207,11 +207,11 @@ Yeni iki modül oyun mantığının **saf veri + yan etkisiz fonksiyon** kısmı
   `app.mapInfo.obstacles` ve `.spawns` ile siper/platform/doğma gösterir; başlık
   harita adıdır.
 - Karakter yönelimi `public/js/motion.js` içinde saf fonksiyonlardır:
-  `facingYaw` (dururken kamera, koşarken hareket, nişanda hedef), `strafeLean`,
+  `facingYaw` (dururken son gidilen yön, koşarken hareket, nişanda hedef), `strafeLean`,
   `turnLean`, `stepInterval`, `angleDelta`, `lerpAngle`. `world.updateLocal` bunları
   `character.update`'e `aimOffset/strafe/turnRate` olarak geçirir.
 - `character.update` gövde yatışını `leanSide` yayıyla yumuşatır; kafa `aimOffset`
   ile hedefe bakar. `world.firePulse` ateş tepmesi + kamera kick'i verir; `sendFire`
   doğrudan `fireTimer` yazmaz, `world.firePulse()` çağırır.
-- `sw.js` kabuk sürümü `v2-3`; `motion.js` önbelleğe eklendi. Yeni istemci modülü
+- `sw.js` kabuk sürümü `v4-67`; `motion.js` önbelleğe eklendi. Yeni istemci modülü
   eklendiğinde kabuk listesini ve sürümü güncelle.
