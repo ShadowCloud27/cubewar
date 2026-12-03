@@ -1,5 +1,6 @@
 import http from 'node:http';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -24,6 +25,9 @@ function loadAccounts() {
 }
 function saveAccounts(a) {
   try { fs.mkdirSync(path.dirname(ACCOUNTS_FILE), { recursive: true }); fs.writeFileSync(ACCOUNTS_FILE, JSON.stringify(a, null, 2)); } catch {}
+}
+function hashPassword(password) {
+  return crypto.createHash('sha256').update(String(password)).digest('hex');
 }
 
 const TICK_MS = 50;
@@ -110,7 +114,7 @@ app.post('/api/register', express.json(), (req, res) => {
   if (!name || password.length < 3) return res.status(400).json({ ok: false, reason: 'invalid' });
   const accounts = loadAccounts();
   if (accounts[name]) return res.status(409).json({ ok: false, reason: 'exists' });
-  accounts[name] = { name, password, color, createdAt: Date.now(), bestScore: 0 };
+  accounts[name] = { name, passwordHash: hashPassword(password), color, createdAt: Date.now(), bestScore: 0 };
   saveAccounts(accounts);
   res.json({ ok: true, account: { name, color, createdAt: accounts[name].createdAt, bestScore: 0 } });
 });
@@ -119,7 +123,8 @@ app.post('/api/login', express.json(), (req, res) => {
   const password = String(req.body?.password || '');
   const accounts = loadAccounts();
   const acc = accounts[name];
-  if (!acc || acc.password !== password) return res.status(401).json({ ok: false, reason: 'bad' });
+  const stored = acc?.passwordHash || (acc?.password ? hashPassword(acc.password) : null);
+  if (!acc || stored !== hashPassword(password)) return res.status(401).json({ ok: false, reason: 'bad' });
   res.json({ ok: true, account: { name: acc.name, color: acc.color, createdAt: acc.createdAt, bestScore: acc.bestScore || 0 } });
 });
 
