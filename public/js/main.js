@@ -302,7 +302,7 @@ const sfx = {
     osc.start(t0);
     osc.stop(t0 + dur + 0.02);
   },
-  shoot() { this.tone(420, 0.06, 'square', 0.05, 90); },
+  shoot(pitch = 1) { this.tone(420 * pitch, 0.06, 'square', 0.05, 90 * pitch); },
   hit() { this.tone(880, 0.05, 'triangle', 0.06, 1320); },
   kill() { this.tone(660, 0.1, 'sawtooth', 0.06, 990); },
   boom() { this.tone(120, 0.24, 'sawtooth', 0.08, 40); },
@@ -2730,7 +2730,7 @@ function loop(now) {
     if (app.nextFire <= 0) {
       app.nextFire = 0.11;
       sendFire();
-      sfx.shoot();
+      sfx.shoot(1 + ((app.activeIndex || 0) % 4) * 0.07);
     }
   }
 
