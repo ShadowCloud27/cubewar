@@ -28,9 +28,29 @@ export function colorToHex(color) {
   return `#${(Number(color) || 0).toString(16).padStart(6, '0')}`;
 }
 
+const COLOR_NAMES = {
+  kirmizi: 0xd62828, red: 0xd62828, mavi: 0x2b59c3, blue: 0x2b59c3,
+  yesil: 0x4f8f3a, green: 0x4f8f3a, sari: 0xffc94d, yellow: 0xffc94d,
+  siyah: 0x14161c, black: 0x14161c, beyaz: 0xf4f6fb, white: 0xf4f6fb,
+  gri: 0x6d7788, grey: 0x6d7788, gray: 0x6d7788, turuncu: 0xff8c2b,
+  orange: 0xff8c2b, mor: 0x9b59b6, purple: 0x9b59b6, pembe: 0xff4d8d,
+  pink: 0xff4d8d, kahverengi: 0x6b4b2a, brown: 0x6b4b2a,
+  altin: 0xffc94d, gold: 0xffc94d, gumus: 0x9aa7b8, silver: 0x9aa7b8,
+  camgobegi: 0x35d0ff, turkuaz: 0x35d0ff, teal: 0x35d0ff
+};
+
 export function parseColor(value) {
   if (Number.isFinite(Number(value))) return Number(value) & 0xffffff;
-  const text = String(value || '').replace('#', '').trim();
+  const raw = String(value || '').trim().toLowerCase();
+  if (COLOR_NAMES[raw]) return COLOR_NAMES[raw];
+  const rgb = raw.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+  if (rgb) {
+    const [r, g, b] = rgb.slice(1, 4).map((n) => Math.max(0, Math.min(255, Number(n))));
+    return (r << 16) | (g << 8) | b;
+  }
+  let text = raw.replace('#', '');
+  if (text.length === 3) text = text.split('').map((ch) => ch + ch).join('');
+  if (!/^[0-9a-f]{6}$/.test(text)) return 0x888888;
   const parsed = Number.parseInt(text, 16);
   return Number.isFinite(parsed) ? parsed & 0xffffff : 0x888888;
 }
@@ -386,6 +406,50 @@ function quadrupedRig(ctx, indices, variant) {
   rig.animation.walk = { style: 'quadruped', stride: 0.7, cadence: 2.2, armSwing: 0, bob: 0.03 };
   if (variant === 'dragon') rig.animation.fly = { style: 'quadruped', flap: 0.6, speed: 1.8 };
   return rig;
+}
+
+// Parametrik T-Rex: gerçek oranlar (L = burundan kuyruk ucuna).
+// Yatay omurga, büyük/kısa kafa, kalın kuyruk, güçlü arka bacaklar, minik ön kollar.
+function buildTrex(ctx) {
+  const c = ctx.palette;
+  const ind = {};
+  const add = (part, meta) => addPart(ctx, part, meta);
+  // Gövde yatay ve fıçı gibi; kalça hizası yüksekliği ~0.3L.
+  ind.body = add([1.08, 0.95, 2.15, 0, 1.35, 0.15, c.primary], { joint: 'spine', material: 'organic', role: 'body' });
+  ind.chest = add([1.0, 1.0, 1.05, 0, 1.38, -0.95, c.primary], { joint: 'spine', material: 'organic', role: 'chest' });
+  ind.neck = add([0.72, 0.72, 0.62, 0, 1.5, -1.48, c.secondary], { joint: 'neck', material: 'organic', role: 'neck' });
+  // Kafa büyük ve derin; burun kısa-geniş (kafa uzunluğunun <%40).
+  ind.head = add([0.8, 0.7, 0.98, 0, 1.62, -1.98, c.primary], { joint: 'head', material: 'organic', role: 'head' });
+  ind.snout = add([0.68, 0.42, 0.38, 0, 1.54, -2.5, c.secondary], { joint: 'head', material: 'organic', role: 'snout' });
+  ind.jaw = add([0.62, 0.22, 0.52, 0, 1.3, -2.36, c.skin], { joint: 'head', material: 'organic', role: 'jaw' });
+  ind.eyeL = add([0.1, 0.12, 0.07, -0.34, 1.78, -2.18, COLORS.black], { joint: 'head', material: 'glow', role: 'eye' });
+  ind.eyeR = add([0.1, 0.12, 0.07, 0.34, 1.78, -2.18, COLORS.black], { joint: 'head', material: 'glow', role: 'eye' });
+  // Sıra sıra dişler.
+  for (let i = 0; i < 10; i++) {
+    const side = i < 5 ? -1 : 1;
+    add([0.07, 0.15, 0.07, side * (0.2 + (i % 5) * 0.055), 1.4, -2.44 + (i % 5) * 0.09, COLORS.white], { joint: 'head', material: 'organic', role: 'tooth' });
+  }
+  // Kuyruk: kalçada kalın, uca doğru incelir; toplam ~0.48L.
+  ind.tail1 = add([0.62, 0.62, 1.0, 0, 1.28, 1.55, c.secondary], { joint: 'tail', material: 'organic', role: 'tail' });
+  ind.tail2 = add([0.46, 0.46, 1.0, 0, 1.22, 2.45, c.primary], { joint: 'tail2', material: 'organic', role: 'tail' });
+  ind.tail3 = add([0.3, 0.3, 1.0, 0, 1.16, 3.35, c.secondary], { joint: 'tail3', material: 'organic', role: 'tail' });
+  // Güçlü arka bacaklar.
+  for (const [side, sx] of [['BL', -1], ['BR', 1]]) {
+    ind[`thigh${side}`] = add([0.44, 1.0, 0.62, sx * 0.5, 0.88, 0.5, c.secondary], { joint: `hip${side}`, material: 'organic', role: 'thigh' });
+    ind[`shin${side}`] = add([0.34, 0.78, 0.46, sx * 0.5, 0.32, 0.56, c.primary], { joint: `knee${side}`, material: 'organic', role: 'shin' });
+    ind[`paw${side}`] = add([0.42, 0.22, 0.82, sx * 0.5, 0.11, 0.78, c.secondary], { joint: `ankle${side}`, material: 'organic', role: 'paw' });
+  }
+  // Minik ön kollar (toplam uzunluk ~0.05L).
+  for (const [side, sx] of [['FL', -1], ['FR', 1]]) {
+    ind[`thigh${side}`] = add([0.18, 0.36, 0.18, sx * 0.52, 1.16, -1.16, c.secondary], { joint: `hip${side}`, material: 'organic', role: 'arm' });
+    ind[`shin${side}`] = add([0.16, 0.26, 0.16, sx * 0.52, 0.98, -1.22, c.primary], { joint: `knee${side}`, material: 'organic', role: 'forearm' });
+    ind[`paw${side}`] = add([0.18, 0.12, 0.22, sx * 0.52, 0.84, -1.26, c.secondary], { joint: `ankle${side}`, material: 'organic', role: 'hand' });
+  }
+  // Sırt dikenleri ve desen.
+  for (let i = 0; i < 5; i++) {
+    add([0.14, 0.2 + i * 0.03, 0.2, 0, 1.87 - i * 0.02, -0.9 + i * 0.5, c.accent], { joint: 'spine', material: 'organic', role: 'spike' });
+  }
+  return finishModel(ctx, quadrupedRig(ctx, ind, 'trex'));
 }
 
 function buildQuadruped(ctx) {
@@ -874,6 +938,8 @@ const TEMPLATE_BUILDERS = {
 
 export function buildLocalModel(plan, applied = {}) {
   const ctx = makeContext(plan, applied);
+  // Parametrik aile şablonları: serbest parça listesi yerine oran tablosu.
+  if (plan.template === 'trex') return buildTrex(ctx);
   const builder = TEMPLATE_BUILDERS[plan.template] || TEMPLATE_BUILDERS[plan.kind] || buildProp;
   return builder(ctx);
 }
@@ -886,16 +952,47 @@ export function sanitizeModel(raw, plan, fallback) {
     return { ok: false, error: 'parts dizisi yok' };
   }
   if (raw.parts.length < 12) return { ok: false, error: 'çok az parça' };
+  // Çok biçimli parça kabulü: dizi, {b,k,renk}, {size,pos,color}, {w,h,d,x,y,z}.
+  const numOf = (value, fallback = 0) => {
+    if (typeof value === 'string') value = value.replace(',', '.').replace(/[^0-9.+-]/g, '');
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  };
+  const readPart = (item) => {
+    if (Array.isArray(item) && item.length >= 6) {
+      const nums = item.slice(0, 6).map((value) => numOf(value));
+      if (nums.some((value) => !Number.isFinite(value))) return null;
+      return { size: nums.slice(0, 3), pos: nums.slice(3, 6), color: item[6] };
+    }
+    if (item && typeof item === 'object') {
+      const size = item.b || item.size || [item.w, item.h, item.d];
+      const pos = item.k || item.pos || [item.x, item.y, item.z];
+      if (!Array.isArray(size) || !Array.isArray(pos)) return null;
+      return { size, pos, color: item.renk ?? item.color ?? item.c };
+    }
+    return null;
+  };
+  const parsed = [];
+  for (const item of raw.parts.slice(0, 80)) {
+    const part = readPart(item);
+    if (!part) continue;
+    parsed.push({
+      size: part.size.map((value) => Math.max(0.04, Math.abs(numOf(value, 0.1)))),
+      pos: part.pos.map((value) => numOf(value)),
+      color: part.color
+    });
+  }
+  if (!parsed.length) return { ok: false, error: 'geçersiz parça' };
+  // Kırpma yerine orantılı ölçek: en büyük boyut 14 m'yi aşarsa tüm model küçülür.
+  const maxSize = Math.max(...parsed.flatMap((part) => part.size));
+  const fit = maxSize > 14 ? 14 / maxSize : 1;
   const parts = [];
   const partMeta = [];
-  for (const item of raw.parts.slice(0, 80)) {
-    if (!Array.isArray(item) || item.length < 6) return { ok: false, error: 'geçersiz parça' };
-    const nums = item.slice(0, 6).map(Number);
-    if (nums.some((value) => !Number.isFinite(value))) return { ok: false, error: 'parçada sayı olmayan değer' };
+  for (const item of parsed) {
     parts.push([
-      clamp(Math.abs(nums[0]), 0.04, 14), clamp(Math.abs(nums[1]), 0.04, 14),
-      clamp(Math.abs(nums[2]), 0.04, 14), clamp(nums[3], -30, 30),
-      clamp(nums[4], -30, 30), clamp(nums[5], -30, 30), parseColor(item[6])
+      clamp(item.size[0] * fit, 0.04, 14), clamp(item.size[1] * fit, 0.04, 14),
+      clamp(item.size[2] * fit, 0.04, 14), clamp(item.pos[0] * fit, -30, 30),
+      clamp(item.pos[1] * fit, -30, 30), clamp(item.pos[2] * fit, -30, 30), parseColor(item.color)
     ]);
     const meta = Array.isArray(raw.partMeta) ? raw.partMeta[parts.length - 1] : null;
     partMeta.push({

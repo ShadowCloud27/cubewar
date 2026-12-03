@@ -341,6 +341,54 @@ function groundAndBounds(model, issues) {
   model.bounds = bounds;
 }
 
+// Tanınabilirlik denetimi: silüet/oran/ayırt edici özellik kontrolü.
+// Onaramadığı durumu uyarı olarak döndürür; model yine oynanabilir kalır.
+function recognizability(model, plan) {
+  const issues = [];
+  const parts = model.parts || [];
+  const meta = model.partMeta || [];
+  if (!parts.length) return issues;
+  const extent = (indices, axis) => {
+    if (!indices.length) return 0;
+    let min = Infinity;
+    let max = -Infinity;
+    for (const index of indices) {
+      const part = parts[index];
+      if (!part) continue;
+      min = Math.min(min, part[axis + 3] - part[axis] / 2);
+      max = Math.max(max, part[axis + 3] + part[axis] / 2);
+    }
+    return Number.isFinite(min) ? Math.max(0, max - min) : 0;
+  };
+  const byRole = (roles) => parts.map((_, index) => index).filter((index) => roles.includes(meta[index]?.role));
+  const total = extent(parts.map((_, index) => index), 2);
+  if (!(total > 0)) return issues;
+
+  if (plan.template === 'trex') {
+    const headLen = extent(byRole(['head', 'snout', 'jaw']), 2);
+    const tailLen = extent(byRole(['tail']), 2);
+    const armLen = extent(byRole(['arm', 'forearm', 'hand']), 1);
+    const legLen = extent(byRole(['thigh', 'shin', 'paw']), 1);
+    if (headLen / total < 0.1 || headLen / total > 0.2) issues.push('T-Rex kafa oranı %15 dışında');
+    if (tailLen / total < 0.36) issues.push('T-Rex kuyruğu kısa');
+    if (armLen / total > 0.12) issues.push('T-Rex ön kolları uzun');
+    if (legLen / total < 0.18) issues.push('T-Rex arka bacakları kısa');
+  } else if (plan.template === 'lion') {
+    if (!byRole(['mane']).length) issues.push('Aslan yelesi eksik');
+    if (byRole(['paw']).length < 4) issues.push('Aslan dört ayaklı değil');
+  } else if (plan.template === 'dragon') {
+    if (!byRole(['wing']).length) issues.push('Ejderha kanadı eksik');
+    if (!byRole(['horn']).length) issues.push('Ejderha boynuzu eksik');
+  } else if (plan.template === 'tank') {
+    if (!byRole(['track']).length) issues.push('Tank paleti eksik');
+    if (!byRole(['barrel', 'muzzle']).length) issues.push('Tank namlusu eksik');
+  } else if (['humanoid', 'hero', 'robot', 'monster', 'zoro', 'luffy', 'naruto', 'goku'].includes(plan.template)) {
+    if (byRole(['arm', 'forearm', 'hand']).length < 2) issues.push('İnsansı kolları eksik');
+    if (byRole(['thigh', 'shin', 'foot']).length < 2) issues.push('İnsansı bacakları eksik');
+  }
+  return issues;
+}
+
 export function audit({ plan, applied = {}, model }) {
   const issues = [];
   if (!model || !Array.isArray(model.parts)) {
@@ -369,6 +417,7 @@ export function audit({ plan, applied = {}, model }) {
   const reconnectResult = reconnect(working);
   if (reconnectResult.repaired) issues.push(`${reconnectResult.repaired} kopuk parça bağlandı`);
   groundAndBounds(working, issues);
+  issues.push(...recognizability(working, plan));
 
   const rigResult = repairRig(working, plan);
   issues.push(...rigResult.issues);

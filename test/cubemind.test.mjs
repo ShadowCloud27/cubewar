@@ -324,3 +324,29 @@ test('oyun ve eski CubeMind adaptörleri şemayı bozmaz', async () => {
   assert.ok(Array.isArray(legacy.parts[0]));
   assert.equal(typeof legacy.name, 'string');
 });
+
+// Tanınabilirlik: parametrik T-Rex oranları (17.4/17.10).
+test('T-Rex oranları gerçek anatomiye yakın ve uyarısız', async () => {
+  const result = await local.design('dev buz trex', { forceLocal: true });
+  assert.equal(result.template, 'trex');
+  const { parts, partMeta } = result.model;
+  const extent = (roles, axis) => {
+    let min = Infinity, max = -Infinity;
+    parts.forEach((part, index) => {
+      if (!roles.includes(partMeta[index]?.role)) return;
+      min = Math.min(min, part[axis + 3] - part[axis] / 2);
+      max = Math.max(max, part[axis + 3] + part[axis] / 2);
+    });
+    return max - min;
+  };
+  const total = extent(['body', 'chest', 'neck', 'head', 'snout', 'jaw', 'tail', 'spike'], 2);
+  const head = extent(['head', 'snout', 'jaw'], 2);
+  const tail = extent(['tail'], 2);
+  const arms = extent(['arm', 'forearm', 'hand'], 1);
+  const legs = extent(['thigh', 'shin', 'paw'], 1);
+  assert.ok(head / total >= 0.1 && head / total <= 0.2, `kafa oranı ${(head / total * 100).toFixed(1)}%`);
+  assert.ok(tail / total >= 0.36, `kuyruk oranı ${(tail / total * 100).toFixed(1)}%`);
+  assert.ok(arms / total <= 0.12, `ön kol oranı ${(arms / total * 100).toFixed(1)}%`);
+  assert.ok(legs / total >= 0.18, `arka bacak oranı ${(legs / total * 100).toFixed(1)}%`);
+  assert.equal(result.warnings.some((w) => w.startsWith('T-Rex')), false, result.warnings.join(' | '));
+});

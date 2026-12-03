@@ -2889,10 +2889,18 @@ function makeCompanion(color = 0xffb347, glow = 0xff6a00, modelName = '', label 
     // Dev yoldaş bile ekranı kaplamasın: nihai ölçek üst sınırı.
     const scale = Math.min(baseScale * modScale, 1.5);
     const body = Array.isArray(parts) && parts.length
-      ? buildVoxelModel(parts, { glow, scale, center: true })
+      ? buildVoxelModel(parts, { glow, scale: 1, center: true })
       : (known
         ? buildVoxelModel(modelName, { glow, scale, center: true })
         : buildProceduralModel(label || modelName, { glow, scale: 0.5 * modScale, center: true, palette: [color, glow] }));
+    // Sunucudan gelen parçalar metre cinsinden olabilir; yoldaşın dünya
+    // boyutunu hedef yüksekliğe normalize et (dev trex ekranı kaplamasın).
+    const TARGET_HEIGHT = { trex: 3.2, dragon: 3.8, lion: 1.5, wolf: 1.2, robot: 2.2, tank: 2.2, genie: 2.2, hero: 1.8, luffy: 1.8, zoro: 1.8, naruto: 1.8, goku: 1.9 };
+    const desired = (TARGET_HEIGHT[modelName] || 1.6) * (modScale > 1 ? 1.35 : modScale < 1 ? 0.65 : 1);
+    body.updateMatrixWorld(true);
+    const rawBox = new THREE.Box3().setFromObject(body);
+    const rawHeight = Math.max(0.01, rawBox.max.y - rawBox.min.y);
+    body.scale.multiplyScalar(desired / rawHeight);
     // buz/ateş gibi sıfatlar renk tonu olarak uygulanır.
     const ice = /\b(buz|buzlu|ice|icy|frost|donmus)\b/.test(text) || (Array.isArray(combo) && combo.some((m) => m === 'frostbite' || m === 'ice'));
     if (ice) {
