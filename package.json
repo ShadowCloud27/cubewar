@@ -1,6 +1,6 @@
 {
   "name": "cubewar",
-  "version": "1.9.63",
+  "version": "1.9.64",
   "private": true,
   "type": "module",
   "description": "CubeWar - topla, yaz, dönüştür. Fizik tabanlı arena savaşı.",

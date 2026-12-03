@@ -1051,6 +1051,61 @@ function renderBuildProgress(b) {
   `;
 }
 
+// Üretim öncesi izometrik 3D önizleme: parçaları küp yüzeyleriyle çizer.
+function drawModelPreview(canvas, parts) {
+  if (!canvas || !Array.isArray(parts) || !parts.length) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const W = canvas.width;
+  const H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  // Sınırlar
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const p of parts) {
+    minX = Math.min(minX, p[3] - p[0] / 2); maxX = Math.max(maxX, p[3] + p[0] / 2);
+    minY = Math.min(minY, p[4] - p[1] / 2); maxY = Math.max(maxY, p[4] + p[1] / 2);
+    minZ = Math.min(minZ, p[5] - p[2] / 2); maxZ = Math.max(maxZ, p[5] + p[2] / 2);
+  }
+  const size = Math.max(maxX - minX, maxY - minY, maxZ - minZ, 0.3);
+  const scale = Math.min(W, H) / (size * 2.1);
+  const cx = W / 2;
+  const cy = H / 2 + (maxY - minY) * scale * 0.18;
+  const ox = (minX + maxX) / 2;
+  const oz = (minZ + maxZ) / 2;
+  const oy = (minY + maxY) / 2;
+  const iso = (x, y, z) => [cx + (x - ox - (z - oz)) * scale, cy - (y - oy) * scale + (x - ox + z - oz) * scale * 0.45];
+  const sorted = parts.map((p, i) => ({ p, i })).sort((a, b) => (a.p[3] + a.p[4] + a.p[5]) - (b.p[3] + b.p[4] + b.p[5]));
+  const shade = (hex, f) => {
+    const n = Number(hex) || 0x888888;
+    const r = Math.max(0, Math.min(255, ((n >> 16) & 255) * f));
+    const g = Math.max(0, Math.min(255, ((n >> 8) & 255) * f));
+    const b = Math.max(0, Math.min(255, (n & 255) * f));
+    return `rgb(${r | 0},${g | 0},${b | 0})`;
+  };
+  for (const { p } of sorted) {
+    const hx = p[0] / 2, hy = p[1] / 2, hz = p[2] / 2;
+    const x0 = p[3] - hx, x1 = p[3] + hx;
+    const y0 = p[4] - hy, y1 = p[4] + hy;
+    const z0 = p[5] - hz, z1 = p[5] + hz;
+    const P = (x, y, z) => iso(x, y, z);
+    const top = [P(x0, y1, z0), P(x1, y1, z0), P(x1, y1, z1), P(x0, y1, z1)];
+    const left = [P(x0, y0, z1), P(x0, y1, z1), P(x1, y1, z1), P(x1, y0, z1)];
+    const right = [P(x1, y0, z0), P(x1, y1, z0), P(x1, y1, z1), P(x1, y0, z1)];
+    const faces = [[top, 1.15], [left, 0.82], [right, 0.62]];
+    for (const [face, f] of faces) {
+      ctx.beginPath();
+      ctx.moveTo(face[0][0], face[0][1]);
+      for (let k = 1; k < 4; k++) ctx.lineTo(face[k][0], face[k][1]);
+      ctx.closePath();
+      ctx.fillStyle = shade(p[6], f);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.28)';
+      ctx.lineWidth = 0.6;
+      ctx.stroke();
+    }
+  }
+}
+
 function renderCraftResult(res) {
   const card = $('#aiCard');
   if (!card) return;
@@ -1077,6 +1132,7 @@ function renderCraftResult(res) {
     card.innerHTML = `
       ${close}
       <h4>${escapeHtml(spec.label || 'Eşya')}</h4>
+      <canvas class="model-preview" width="300" height="150" aria-label="3B model önizleme"></canvas>
       <div class="ai-meta">
         <span>${escapeHtml(spec.category || '')}</span>
         <span>${escapeHtml(spec.behavior || '')}</span>
@@ -1092,6 +1148,7 @@ function renderCraftResult(res) {
       }</p>
     `;
     sfx.craft();
+    drawModelPreview(card.querySelector('.model-preview'), spec.parts);
     // Üretim başladı: kutu temizlenir, sıradaki icat hemen yazılabilsin.
     const input = $('#craftInput');
     if (input) input.value = '';

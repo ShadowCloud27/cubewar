@@ -3050,3 +3050,14 @@ html[data-motion="off"] #platform::before { animation: none; }
   .hud-tag.daily-chip.pop { animation: none; }
   .daily-celebrate, .daily-celebrate.out { animation: none; }
 }
+
+/* CubeMind üretim öncesi 3B izometrik önizleme */
+.model-preview {
+  display: block;
+  width: 100%;
+  height: 150px;
+  margin: 6px 0 8px;
+  border-radius: 10px;
+  background: radial-gradient(circle at 50% 40%, rgba(53, 208, 255, 0.16), rgba(8, 12, 22, 0.92));
+  border: 1px solid rgba(53, 208, 255, 0.25);
+}
