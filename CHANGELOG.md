@@ -3,6 +3,16 @@
 Tüm önemli değişiklikler burada. Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/),
 sürümleme: [SemVer](https://semver.org/lang/tr/).
 
+## [1.9.72] — 2026-12-03
+
+### Değişiklik
+- **Ses sistemi yenilendi:** Web Audio API ile prosedürel ses motoru genişletildi;
+  zıplama, yere inme, adım, dash, çömelme, kazma, küp toplama, üretim
+  (başlangıç/tamamlama/hata), atış, isabet, kritik, kafadan vuruş, öldürme,
+  ölüm, yeniden doğma, patlama, portal, hazine, sıvı, ateş, destek paketi,
+  yönetmen dalgası, nefes, NPC/görev, tur başlangıç/bitiş, zafer/mağlubiyet,
+  bildirim ve daha fazlası için ses eklendi.
+
 ## [1.9.71] — 2026-12-03
 
 ### Değişiklik

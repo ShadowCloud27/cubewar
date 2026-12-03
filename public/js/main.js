@@ -284,10 +284,14 @@ let started = false;
 const sfx = {
   ctx: null,
   volume: 0.8,
+  masterGain: null,
   ensure() {
     if (!this.ctx) {
       try {
         this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = 1;
+        this.masterGain.connect(this.ctx.destination);
       } catch {
         this.ctx = null;
       }
@@ -297,33 +301,140 @@ const sfx = {
     }
     return !!this.ctx;
   },
-  tone(freq, dur = 0.08, type = 'square', vol = 0.05, endFreq = null) {
+  out() { return this.masterGain || this.ctx?.destination; },
+  tone(freq, dur = 0.08, type = 'square', vol = 0.05, endFreq = null, pan = 0) {
     if (!this.ensure()) return;
     const t0 = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = type;
-    osc.frequency.setValueAtTime(freq, t0);
+    osc.frequency.setValueAtTime(Math.max(30, freq), t0);
     if (endFreq) osc.frequency.exponentialRampToValueAtTime(Math.max(30, endFreq), t0 + dur);
     gain.gain.setValueAtTime(Math.max(0.0001, vol * this.volume), t0);
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    osc.connect(gain).connect(this.ctx.destination);
+    let node = gain;
+    if (this.ctx.createStereoPanner) {
+      const p = this.ctx.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, pan));
+      gain.connect(p);
+      node = p;
+    }
+    osc.connect(gain);
+    node.connect(this.out());
     osc.start(t0);
     osc.stop(t0 + dur + 0.02);
   },
-  shoot(pitch = 1) { this.tone(420 * pitch, 0.06, 'square', 0.05, 90 * pitch); },
-  hit() { this.tone(880, 0.05, 'triangle', 0.06, 1320); },
-  kill() { this.tone(660, 0.1, 'sawtooth', 0.06, 990); },
-  boom() { this.tone(120, 0.24, 'sawtooth', 0.08, 40); },
+  noise(dur = 0.15, vol = 0.05, freq = 1200, q = 0.8, type = 'lowpass', pan = 0) {
+    if (!this.ensure()) return;
+    const len = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = type;
+    filter.frequency.value = freq;
+    filter.Q.value = q;
+    const gain = this.ctx.createGain();
+    gain.gain.value = Math.max(0.0001, vol * this.volume);
+    src.connect(filter).connect(gain);
+    let node = gain;
+    if (this.ctx.createStereoPanner) {
+      const p = this.ctx.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, pan));
+      gain.connect(p);
+      node = p;
+    }
+    node.connect(this.out());
+    src.start();
+    src.stop(this.ctx.currentTime + dur + 0.02);
+  },
+  chord(freqs, dur = 0.12, type = 'sine', vol = 0.04) {
+    for (const f of freqs) this.tone(f, dur, type, vol / Math.max(1, freqs.length));
+  },
+  sweep(from, to, dur = 0.15, type = 'sine', vol = 0.05) {
+    this.tone(from, dur, type, vol, to);
+  },
+  // --- UI ---
+  ui() { this.tone(300, 0.04, 'sine', 0.04); },
+  click() { this.tone(420, 0.03, 'square', 0.03, 600); },
+  hover() { this.tone(260, 0.025, 'sine', 0.02); },
+  open() { this.sweep(240, 480, 0.09, 'sine', 0.04); },
+  close() { this.sweep(480, 240, 0.09, 'sine', 0.04); },
+  success() { this.chord([523, 659, 784], 0.14, 'sine', 0.05); },
+  error() { this.chord([220, 196], 0.18, 'sawtooth', 0.05); },
+  warning() { this.tone(440, 0.12, 'square', 0.04, 330); },
+  notify() { this.sweep(520, 780, 0.1, 'triangle', 0.04); },
+  // --- hareket ---
+  jump() { this.sweep(220, 520, 0.09, 'triangle', 0.05); },
+  land() { this.noise(0.08, 0.04, 600, 1.2, 'lowpass'); this.tone(90, 0.06, 'sine', 0.03, 50); },
+  dash() { this.sweep(300, 900, 0.12, 'sawtooth', 0.06); this.noise(0.07, 0.03, 1800, 0.6, 'highpass'); },
+  step() { this.noise(0.05, 0.018, 900, 1.4, 'lowpass'); },
+  crouch() { this.sweep(260, 160, 0.08, 'sine', 0.03); },
+  jetpack() { this.tone(180, 0.06, 'sawtooth', 0.025, 260); },
+  // --- kazma / toplama ---
   mine() {
     const p = app?.settings?.mineProfile || 'medium';
     if (p === 'light') this.tone(220, 0.04, 'square', 0.02, 160);
-    else if (p === 'heavy') this.tone(140, 0.07, 'sawtooth', 0.05, 90);
-    else this.tone(180, 0.05, 'square', 0.03, 120);
+    else if (p === 'heavy') { this.tone(140, 0.07, 'sawtooth', 0.05, 90); this.noise(0.05, 0.02, 500, 1, 'lowpass'); }
+    else { this.tone(180, 0.05, 'square', 0.03, 120); this.noise(0.03, 0.012, 700, 1.2, 'lowpass'); }
   },
+  pickup() { this.sweep(400, 620, 0.08, 'sine', 0.04); },
+  collect() { this.sweep(620, 920, 0.09, 'triangle', 0.05); },
+  collectCube() { this.chord([784, 988], 0.08, 'sine', 0.04); },
+  drop() { this.sweep(420, 180, 0.12, 'sine', 0.04); },
+  cube() { this.tone(660, 0.05, 'sine', 0.03, 880); },
+  // --- üretim ---
   craft() { this.tone(520, 0.08, 'sine', 0.05, 780); },
-  ui() { this.tone(300, 0.04, 'sine', 0.04); }
+  craftStart() { this.sweep(330, 660, 0.12, 'triangle', 0.05); },
+  craftComplete() { this.chord([523, 659, 784, 988], 0.18, 'sine', 0.06); },
+  craftFail() { this.chord([220, 185], 0.2, 'sawtooth', 0.05); },
+  build() { this.tone(300, 0.1, 'square', 0.04, 420); },
+  // --- savaş ---
+  shoot(pitch = 1) { this.tone(420 * pitch, 0.06, 'square', 0.05, 90 * pitch); this.noise(0.04, 0.02, 2000, 0.5, 'highpass'); },
+  hit() { this.tone(880, 0.05, 'triangle', 0.06, 1320); },
+  crit() { this.chord([880, 1175], 0.07, 'square', 0.06); },
+  headshot() { this.chord([988, 1318], 0.09, 'sawtooth', 0.07); },
+  kill() { this.tone(660, 0.1, 'sawtooth', 0.06, 990); this.noise(0.06, 0.025, 1400, 0.7, 'bandpass'); },
+  death() { this.sweep(440, 110, 0.35, 'sawtooth', 0.07); this.noise(0.2, 0.04, 400, 1, 'lowpass'); },
+  respawn() { this.sweep(220, 660, 0.22, 'triangle', 0.06); },
+  boom() { this.tone(120, 0.24, 'sawtooth', 0.08, 40); this.noise(0.25, 0.07, 300, 1, 'lowpass'); },
+  explosion() { this.boom(); this.noise(0.3, 0.06, 900, 0.5, 'bandpass'); },
+  reload() { this.tone(500, 0.05, 'square', 0.04, 700); this.tone(300, 0.05, 'square', 0.03, 420); },
+  block() { this.tone(300, 0.06, 'square', 0.05, 180); },
+  parry() { this.chord([660, 990], 0.08, 'triangle', 0.06); },
+  // --- dünya / etkileşim ---
+  portal() { this.sweep(300, 1200, 0.18, 'sine', 0.06); this.noise(0.12, 0.02, 2000, 0.4, 'highpass'); },
+  treasure() { this.chord([659, 831, 988], 0.16, 'sine', 0.06); },
+  liquid() { this.noise(0.12, 0.03, 700, 1.2, 'lowpass'); this.tone(240, 0.08, 'sine', 0.02, 180); },
+  fire() { this.noise(0.15, 0.04, 1600, 0.6, 'bandpass'); this.tone(220, 0.1, 'sawtooth', 0.03, 140); },
+  ignite() { this.sweep(200, 600, 0.1, 'sawtooth', 0.05); this.noise(0.08, 0.03, 1800, 0.5, 'highpass'); },
+  supply() { this.chord([440, 554, 659], 0.15, 'triangle', 0.05); },
+  wave() { this.sweep(330, 660, 0.14, 'sine', 0.05); this.tone(880, 0.08, 'triangle', 0.03, 1100); },
+  breath() { this.sweep(280, 520, 0.2, 'sine', 0.05); this.noise(0.1, 0.02, 1200, 0.4, 'lowpass'); },
+  heal() { this.chord([523, 659], 0.14, 'sine', 0.05); },
+  drop() { this.sweep(420, 180, 0.12, 'sine', 0.04); },
+  // --- NPC / görev ---
+  npcTalk() { this.tone(480, 0.06, 'sine', 0.04, 620); },
+  trade() { this.chord([523, 784], 0.1, 'sine', 0.05); },
+  quest() { this.sweep(440, 880, 0.12, 'triangle', 0.05); },
+  questDone() { this.chord([659, 831, 988], 0.18, 'sine', 0.06); },
+  // --- sistem / sosyal ---
+  join() { this.sweep(330, 660, 0.12, 'sine', 0.05); },
+  leave() { this.sweep(660, 330, 0.12, 'sine', 0.05); },
+  roundStart() { this.chord([392, 523, 659], 0.2, 'triangle', 0.06); },
+  roundEnd() { this.chord([523, 659, 784], 0.25, 'sine', 0.06); },
+  victory() { this.chord([523, 659, 784, 1046], 0.3, 'sine', 0.07); },
+  defeat() { this.sweep(392, 196, 0.35, 'sawtooth', 0.07); },
+  chat() { this.tone(360, 0.04, 'sine', 0.03); },
+  emote() { this.tone(520, 0.06, 'triangle', 0.04, 700); },
+  reward() { this.chord([659, 784, 988], 0.16, 'sine', 0.06); },
+  disconnect() { this.sweep(440, 220, 0.2, 'sawtooth', 0.06); },
+  melee() { this.sweep(260, 520, 0.09, 'sawtooth', 0.04); this.noise(0.05, 0.015, 1200, 0.6, 'highpass'); },
+  reconnect() { this.sweep(220, 440, 0.15, 'sine', 0.05); }
 };
+try { window.sfx = sfx; } catch {}
 
 function maybeDailyLoginReward() {
   try {
@@ -1633,8 +1744,9 @@ function bindKeys() {
       app.activeIndex = idx;
       return;
     }
-    if (e.code === 'Space') {
+    if (e.code === 'Space' && !e.repeat) {
       app.jumpHeld = true;
+      sfx.jump();
       e.preventDefault();
     }
     const s = app.settings;
@@ -1648,7 +1760,7 @@ function bindKeys() {
     if ((map.dash === 'ShiftLeft' || map.dash === 'ShiftRight') && !e.repeat) {
       const shiftKey = map.dash === 'ShiftLeft' ? 'ShiftLeft' : 'ShiftRight';
       const now = performance.now();
-      if (now - (app.lastShiftTap || 0) < 300) app.dashPressed = true;
+      if (now - (app.lastShiftTap || 0) < 300) { app.dashPressed = true; sfx.dash(); }
       app.lastShiftTap = now;
     }
   });
@@ -1830,6 +1942,7 @@ function onEvent(ev) {
       break;
     case 'petJoin':
       addFeed(`<span class="mk">🐾</span> ${escapeHtml(ev.label || 'Yoldaş')} artık yanında savaşıyor`);
+      sfx.collect();
       break;
     case 'kill': {
       addFeed(`<b style="color:#ff6b8f">${escapeHtml(ev.killer)}</b> ▸ ${escapeHtml(ev.victim)}`);
@@ -1847,6 +1960,7 @@ function onEvent(ev) {
       break;
     case 'death':
       if (ev.x != null) world.burst?.(ev.x, ev.y, ev.z, 0xff6b8f, 20, 6);
+      if (ev.id === app.myId) sfx.death();
       if (ev.id === app.myId) {
         bumpStat('deaths', 1);
         if (app.state?.respawn === false) {
@@ -1858,6 +1972,7 @@ function onEvent(ev) {
       break;
     case 'respawn':
       if (ev.x != null) world.ring?.(ev.x, ev.y, ev.z, 0x6ee7a8, 2.0);
+      if (ev.id === app.myId) sfx.respawn();
       if (ev.id === app.myId) {
         stopRespawnCountdown();
         hideOverlay();
@@ -1883,33 +1998,41 @@ function onEvent(ev) {
       break;
     case 'melee':
       world.meleeSwing(ev.x, ev.y, ev.z, ev.color);
+      sfx.melee();
+      break;
+    case 'liquidBurn':
+      world.burst(ev.x, ev.y, ev.z, 0xff5a1f, 6, 2.4);
+      sfx.fire();
+      if (ev.id === app.myId) haptic(12);
       break;
     case 'heal':
       world.ring(ev.x, ev.y, ev.z, 0x6ee7a8, 1.6);
+      sfx.heal();
       break;
     case 'shield':
       world.ring(ev.x, ev.y, ev.z, ev.color || 0x3498db, 2.1);
       break;
     case 'teleport':
       world.burst(ev.x, ev.y, ev.z, ev.color || 0x9b59b6, 14, 5);
-      break;
-    case 'liquidBurn':
-      world.burst(ev.x, ev.y, ev.z, 0xff5a1f, 6, 2.4);
-      if (ev.id === app.myId) haptic(12);
+      sfx.portal();
       break;
     case 'portalFx':
       world.burst(ev.x, 2, ev.z, ev.color || 0xb06bff, 16, 4);
+      sfx.portal();
       break;
     case 'portalPlaced':
       world.ring(ev.x, 1, ev.z, ev.linked ? 0xb06bff : 0x8b95a8, 2.4);
+      sfx.portal();
       addFeed(`🌀 ${escapeHtml(ev.by || 'Oyuncu')} portal kurdu${ev.linked ? ' · bağlandı' : ''}`);
       break;
     case 'groundMined':
       world.groundMined(ev.i, ev.j, ev.layer, ev.gain, ev.by !== app.myId, ev.left, ev.total);
-      if (ev.by === app.myId) hitMarker('+' + ev.gain, false);
+      if (ev.by === app.myId) { hitMarker('+' + ev.gain, false); sfx.collectCube(); }
+      else sfx.mine();
       break;
     case 'groundBlast':
       world.groundBlast(ev.x, ev.z, ev.tiles);
+      sfx.boom();
       break;
     case 'groundPlaced':
       world.restoreGroundLayer(ev.i, ev.j);
@@ -1917,6 +2040,7 @@ function onEvent(ev) {
       break;
     case 'cubeTaken':
       world.hideCube(ev.id, ev.by === app.myId);
+      if (ev.by === app.myId) sfx.collectCube();
       break;
     case 'cubeBack':
       world.showCube(ev.id);
@@ -2079,6 +2203,7 @@ function bindNet() {
     app.sockets = msg.sockets || [];
     app.serverFeatures = msg.features || {};
     world?.setLocalPlayer(msg.id, msg.name, msg.color);
+    sfx.join();
     if (msg.reconnected) {
       hideOverlay();
       toast('Bağlantı geri geldi', 'good');
@@ -2096,7 +2221,7 @@ function bindNet() {
     if (msg.ok) {
       if (msg.menuBonus) app.pendingAdBonus = Math.max(0, (app.pendingAdBonus || 0) - msg.gain);
       toast(msg.menuBonus ? `+${msg.gain} küp bir sonraki maça eklendi 🎁` : `+${msg.gain} küp 🎁`, 'good');
-      sfx.craft();
+      sfx.reward();
       return;
     }
     if (msg.reason === 'cooldown') {
@@ -2117,6 +2242,7 @@ function bindNet() {
   net.on('map', (msg) => {
     world?.hideMenuBackdrop();
     world?.buildMap(msg.map, msg.cubes || []);
+    sfx.roundStart();
     app.mapInfo = msg.map;
     showScreen('hud');
     ensureHudExtras();
@@ -2137,6 +2263,7 @@ function bindNet() {
 
   net.on('spawn', (msg) => {
     world?.setSpawn(msg.pos);
+    sfx.respawn();
     hideOverlay();
     if (msg.guard > 0) toast(`🛡️ ${msg.guard} sn doğma koruması · botlar seni hedef almıyor`, 'good');
   });
@@ -2166,15 +2293,18 @@ function bindNet() {
   net.on('director', (msg) => {
     if (!app.settings.director) return;
     toast(`YÖNETMEN · ${msg.wave.name} — ${msg.wave.note}`, 'good');
+    sfx.wave();
     addFeed(`<span class="mk">▲</span> Yönetmen: ${escapeHtml(msg.wave.name)} — ${escapeHtml(msg.wave.note)}`);
   });
   net.on('supplyDrop', (msg) => {
     world?.addCubes(msg.cubes || []);
+    sfx.supply();
     addFeed(`<span class="mk">✦</span> Destek paketi: ${msg.cubes?.[0]?.amount || 0} küp — haritada parlayan sandık`);
     notify('Destek paketi düştü', `${msg.cubes?.[0]?.amount || 0} küp seni bekliyor`);
   });
   net.on('breath', (msg) => {
     toast(`Nefes paketi: +${msg.heal} can, +${msg.cubes} küp`, 'good');
+    sfx.breath();
     if (world) world.ring(world.local.pos.x, 1, world.local.pos.z, 0x6ee7a8, 2.4);
   });
 
@@ -2182,7 +2312,7 @@ function bindNet() {
     const list = msg.cubes || [];
     world?.addCubes(list);
     const total = list.reduce((sum, c) => sum + (c.amount || 0), 0);
-    if (total > 0) addFeed(`<span class="mk">◆</span> ${total} küp yere döküldü — üzerinden geç`);
+    if (total > 0) { addFeed(`<span class="mk">◆</span> ${total} küp yere döküldü — üzerinden geç`); sfx.drop(); }
   });
 
   net.on('event', onEvent);
@@ -2198,6 +2328,7 @@ function bindNet() {
   });
 
   net.on('craftResult', (res) => {
+    if (res.ok) { if (res.need > 0) sfx.craftStart(); else sfx.craftComplete(); } else sfx.craftFail();
     renderCraftResult(res);
     // Yalnız tam ödemeyle biten üretim sayılır: kısmi inşanın devamı çift saymaz.
     if (res.ok && res.paid >= res.cost) { dailyTick('craft', 1); bumpStat('crafted', 1); }
@@ -2208,9 +2339,10 @@ function bindNet() {
     updateHud();
   });
 
-  net.on('notice', (msg) => toast(msg.text || '', 'warn'));
+  net.on('notice', (msg) => { sfx.warning(); toast(msg.text || '', 'warn'); });
   net.on('errorMsg', (msg) => {
     hideLoader();
+    sfx.error();
     toast(msg.text || 'Hata', 'bad');
     showScreen('menu');
   });
@@ -2227,7 +2359,7 @@ function bindNet() {
     if (msg.winner) {
       won = msg.winner === 'A' || msg.winner === 'B' ? me?.team === msg.winner : msg.winner === me?.name;
     }
-    if (won) { dailyTick('win', 1); bumpStat('wins', 1); }
+    if (won) { dailyTick('win', 1); bumpStat('wins', 1); sfx.victory(); } else sfx.defeat();
     bumpStat('matches', 1);
     // En iyi skor (localStorage)
     try {
@@ -2253,6 +2385,7 @@ function bindNet() {
   });
 
   net.on('closed', () => {
+    sfx.disconnect();
     // Maç veya lobide kopma: otomatik geri dön (sunucu 30 sn oyuncuyu tutar).
     if ((app.phase === 'playing' || app.phase === 'lobby') && app.code) {
       startReconnect();
@@ -2921,6 +3054,16 @@ function loop(now) {
 
   const input = currentInput(dt);
   world.update(dt, { state: app.state, input });
+  // Ses: yere inme, adım ve çömelme.
+  if (app.wasGrounded === undefined) app.wasGrounded = world.local.grounded;
+  if (!app.wasGrounded && world.local.grounded) sfx.land();
+  app.wasGrounded = world.local.grounded;
+  if (world.local.grounded && Math.hypot(world.local.vel?.x || 0, world.local.vel?.z || 0) > 2.2) {
+    app.stepTimer = (app.stepTimer || 0) + dt;
+    if (app.stepTimer >= 0.34) { app.stepTimer = 0; sfx.step(); }
+  } else app.stepTimer = 0;
+  if (app.wasCrouch === undefined) app.wasCrouch = !!world.local.crouch;
+  if (!!world.local.crouch !== !!app.wasCrouch) { if (world.local.crouch) sfx.crouch(); app.wasCrouch = !!world.local.crouch; }
   // 5 · otomatik zıplama: profile açıksa duvara çarpınca bir kez zıpla.
   if (profileFor(app.settings.aimProfile).autoJump && world.local.hitWall && world.local.grounded && Math.hypot(input.wx, input.wz) > 0.1 && !app.autoJumpCd) {
     app.jumpHeld = true;
