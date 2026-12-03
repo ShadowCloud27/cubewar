@@ -448,6 +448,7 @@ function initDaily() {
   renderStreakCard();
   $('#dailyBtn')?.addEventListener('click', openDailyPanel);
   $('#accountBtn')?.addEventListener('click', openAccountPanel);
+  $('#achievementsBtn')?.addEventListener('click', openAchievementsPanel);
   $('#dailyChip')?.addEventListener('click', openDailyPanel);
   $('#rewardsBtn')?.addEventListener('click', openRewardsPanel);
   $('#streakCard')?.addEventListener('click', (e) => {
@@ -556,6 +557,50 @@ function celebrateDaily() {
   }
   setTimeout(() => el.classList.add('out'), 1900);
   setTimeout(() => el.remove(), 2500);
+}
+
+const ACHIEVEMENTS = [
+  { id: 'kills10', stat: 'kills', need: 10, name: 'İlk Kan', desc: '10 rakip devir' },
+  { id: 'kills50', stat: 'kills', need: 50, name: 'Avcı', desc: '50 rakip devir' },
+  { id: 'kills200', stat: 'kills', need: 200, name: 'Efsane', desc: '200 rakip devir' },
+  { id: 'wins5', stat: 'wins', need: 5, name: 'Galip', desc: '5 maç kazan' },
+  { id: 'wins25', stat: 'wins', need: 25, name: 'Şampiyon', desc: '25 maç kazan' },
+  { id: 'mined500', stat: 'mined', need: 500, name: 'Madenci', desc: '500 küp kaz' },
+  { id: 'crafted20', stat: 'crafted', need: 20, name: 'Mucit', desc: '20 eşya üret' }
+];
+
+function loadStats() {
+  try { return { kills: 0, deaths: 0, wins: 0, mined: 0, crafted: 0, matches: 0, ...JSON.parse(localStorage.getItem('cw.stats') || '{}') }; }
+  catch { return { kills: 0, deaths: 0, wins: 0, mined: 0, crafted: 0, matches: 0 }; }
+}
+function saveStats(s) {
+  try { localStorage.setItem('cw.stats', JSON.stringify(s)); } catch {}
+}
+function bumpStat(kind, amount = 1) {
+  if (!(amount > 0)) return;
+  const s = loadStats();
+  s[kind] = (s[kind] || 0) + amount;
+  saveStats(s);
+}
+
+function openAchievementsPanel() {
+  const s = loadStats();
+  const rows = ACHIEVEMENTS.map((a) => {
+    const have = s[a.stat] || 0;
+    const done = have >= a.need;
+    const pct = Math.min(100, Math.round((have / a.need) * 100));
+    return `<div class="daily-row${done ? ' done' : ''}">
+      <span>${done ? '🏆' : '🔒'} ${escapeHtml(a.name)} <small>${escapeHtml(a.desc)}</small></span>
+      <em>${Math.min(have, a.need)}/${a.need}</em>
+      <i style="width:${pct}%"></i>
+    </div>`;
+  }).join('');
+  const doneCount = ACHIEVEMENTS.filter((a) => (s[a.stat] || 0) >= a.need).length;
+  showOverlay(`<h2>🏆 BAŞARIMLAR</h2>
+    <p class="ov-sub">${doneCount}/${ACHIEVEMENTS.length} açıldı · ${s.matches || 0} maç · ${s.kills || 0} devirme · ${s.wins || 0} zafer</p>
+    <div class="daily-list">${rows}</div>
+    <button class="btn primary" id="achClose" type="button">KAPAT</button>`);
+  $('#achClose')?.addEventListener('click', hideOverlay);
 }
 
 function openAccountPanel() {
@@ -1715,6 +1760,7 @@ function onEvent(ev) {
     case 'death':
       if (ev.x != null) world.burst?.(ev.x, ev.y, ev.z, 0xff6b8f, 20, 6);
       if (ev.id === app.myId) {
+        bumpStat('deaths', 1);
         if (app.state?.respawn === false) {
           showOverlay(`<h2>ELENDİN</h2><p class="ov-sub">Bu modda yeniden doğma yok — tur bitene kadar izliyorsun.</p>`);
         } else {
@@ -2054,8 +2100,8 @@ function bindNet() {
   net.on('event', onEvent);
   // Günlük görev ilerlemesi: kazma ve devirme olaylarından besleniyor.
   net.on('event', (ev) => {
-    if (ev.kind === 'groundMined' && ev.by === app.myId) dailyTick('mine', ev.gain || 0);
-    if (ev.kind === 'kill' && ev.killerId === app.myId) dailyTick('kill', 1);
+    if (ev.kind === 'groundMined' && ev.by === app.myId) { dailyTick('mine', ev.gain || 0); bumpStat('mined', ev.gain || 0); }
+    if (ev.kind === 'kill' && ev.killerId === app.myId) { dailyTick('kill', 1); bumpStat('kills', 1); }
   });
   net.on('cubes', (msg) => {
     app.cubes = msg.cubes;
@@ -2066,7 +2112,7 @@ function bindNet() {
   net.on('craftResult', (res) => {
     renderCraftResult(res);
     // Yalnız tam ödemeyle biten üretim sayılır: kısmi inşanın devamı çift saymaz.
-    if (res.ok && res.paid >= res.cost) dailyTick('craft', 1);
+    if (res.ok && res.paid >= res.cost) { dailyTick('craft', 1); bumpStat('crafted', 1); }
   });
   net.on('active', (msg) => {
     app.activeIndex = msg.index;
@@ -2093,7 +2139,8 @@ function bindNet() {
     if (msg.winner) {
       won = msg.winner === 'A' || msg.winner === 'B' ? me?.team === msg.winner : msg.winner === me?.name;
     }
-    if (won) dailyTick('win', 1);
+    if (won) { dailyTick('win', 1); bumpStat('wins', 1); }
+    bumpStat('matches', 1);
     // En iyi skor (localStorage)
     try {
       const best = Number(localStorage.getItem('cw.bestKills') || 0);
