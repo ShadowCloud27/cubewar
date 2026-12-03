@@ -1645,6 +1645,7 @@ function onEvent(ev) {
       if (ev.id === app.myId && ev.blocked) haptic(14);
       break;
     case 'death':
+      if (ev.x != null) world.burst?.(ev.x, ev.y, ev.z, 0xff6b8f, 20, 6);
       if (ev.id === app.myId) {
         if (app.state?.respawn === false) {
           showOverlay(`<h2>ELENDİN</h2><p class="ov-sub">Bu modda yeniden doğma yok — tur bitene kadar izliyorsun.</p>`);
