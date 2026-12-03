@@ -28,8 +28,16 @@ const escapeHtml = (s) =>
 
 const COLOR_CHOICES = [
   '#35d0ff', '#ff4d8d', '#ffcf5c', '#6ee7a8', '#b06bff', '#ff8a3d',
-  '#f5f7ff', '#1b2438', '#ff3b3b', '#00e5a0', '#ff9ff3', '#8b5a2b'
+  '#f5f7ff', '#1b2438', '#ff3b3b', '#00e5a0', '#ff9ff3', '#8b5a2b',
+  '#ffd700', '#00bcd4', '#e91e63', '#8bc34a', '#673ab7', '#ff5722'
 ];
+
+function loadAccount() {
+  try { return JSON.parse(localStorage.getItem('cw.account') || 'null'); } catch { return null; }
+}
+function saveAccount(acc) {
+  try { localStorage.setItem('cw.account', JSON.stringify(acc)); } catch {}
+}
 
 const MODE_NAMES = {
   classic: 'KLASİK',
@@ -89,6 +97,7 @@ const app = {
   name: localStorage.getItem('cw.name') || '',
   color: localStorage.getItem('cw.color') || COLOR_CHOICES[0],
   daily: null,
+  account: loadAccount(),
   buildCardHidden: false,
   buildCardKey: '',
   code: (new URLSearchParams(location.search).get('room') || '').toUpperCase(),
@@ -418,6 +427,10 @@ function saveDaily() {
 }
 
 function initDaily() {
+  if (app.account) {
+    app.name = app.account.name || app.name;
+    app.color = app.account.color || app.color;
+  }
   let saved = null;
   try {
     saved = JSON.parse(localStorage.getItem('cw.daily') || 'null');
@@ -434,6 +447,7 @@ function initDaily() {
   renderDailyButton();
   renderStreakCard();
   $('#dailyBtn')?.addEventListener('click', openDailyPanel);
+  $('#accountBtn')?.addEventListener('click', openAccountPanel);
   $('#dailyChip')?.addEventListener('click', openDailyPanel);
   $('#rewardsBtn')?.addEventListener('click', openRewardsPanel);
   $('#streakCard')?.addEventListener('click', (e) => {
@@ -542,6 +556,49 @@ function celebrateDaily() {
   }
   setTimeout(() => el.classList.add('out'), 1900);
   setTimeout(() => el.remove(), 2500);
+}
+
+function openAccountPanel() {
+  const acc = app.account || { name: app.name, color: app.color, createdAt: Date.now() };
+  showOverlay(`<h2>👤 HESAP</h2>
+    <p class="ov-sub">Adın ve rengin bu cihazda saklanır.</p>
+    <div class="daily-list">
+      <label class="ov-sub">Ad <input id="accName" type="text" value="${escapeHtml(acc.name || '')}" maxlength="16" style="width:100%"></label>
+      <div class="swatches" id="accSwatches" style="margin-top:8px"></div>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:10px">
+      <button class="btn primary" id="accSave" type="button">KAYDET</button>
+      <button class="btn ghost" id="accLogout" type="button">ÇIKIŞ</button>
+      <button class="btn ghost" id="accClose" type="button">KAPAT</button>
+    </div>`);
+  const sw = $('#accSwatches');
+  if (sw) {
+    sw.innerHTML = COLOR_CHOICES.map((c) => `<button class="swatch${c === (acc.color || app.color) ? ' active' : ''}" data-color="${c}" style="background:${c}"></button>`).join('');
+    sw.addEventListener('click', (e) => {
+      const b = e.target.closest('.swatch');
+      if (!b) return;
+      for (const s of $$('.swatch', sw)) s.classList.toggle('active', s === b);
+      app.color = b.dataset.color;
+    });
+  }
+  $('#accSave')?.addEventListener('click', () => {
+    const name = ($('#accName')?.value || '').trim() || 'Oyuncu';
+    app.name = name;
+    app.account = { name, color: app.color, createdAt: acc.createdAt || Date.now() };
+    saveAccount(app.account);
+    localStorage.setItem('cw.name', name);
+    localStorage.setItem('cw.color', app.color);
+    persistColorSelection();
+    toast('Hesap kaydedildi', 'good');
+    hideOverlay();
+  });
+  $('#accLogout')?.addEventListener('click', () => {
+    app.account = null;
+    localStorage.removeItem('cw.account');
+    toast('Çıkış yapıldı', 'warn');
+    hideOverlay();
+  });
+  $('#accClose')?.addEventListener('click', hideOverlay);
 }
 
 function openDailyPanel() {
