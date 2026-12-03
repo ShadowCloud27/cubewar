@@ -174,7 +174,7 @@ function createRoom(selectedMode = 'classic') {
     // Özellik anahtarları: her yeni sistem ayardan kapatılabilir.
     features: {
       // Yönetmen (baskı/dalga duyuruları) varsayılan kapalı; host ayardan açabilir.
-      director: false, damageNumbers: true, liquids: false, portals: false
+      director: false, damageNumbers: true, liquids: false, portals: true
     }
   };
   rooms.set(code, room);
