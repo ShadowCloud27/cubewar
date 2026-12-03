@@ -171,7 +171,12 @@ export function createCubeMind({ aiJson = null, cacheSize = 96, fallbackEnabled 
   async function generate(text, options = {}) {
     const signal = options.signal;
     throwIfAborted(signal);
-    const rawText = String(text ?? '').trim();
+    // Girdi sağlamlaştırma: kontrol karakterleri sil, 200 karakter sınırı.
+    const rawText = String(text ?? '')
+      .replace(/[\u0000-\u001f\u007f]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 200);
     const key = fold(rawText);
     const bypass = !!options.bypassCache || options.forceLocal || !aiJson;
     if (!bypass) {

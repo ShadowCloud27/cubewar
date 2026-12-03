@@ -73,11 +73,53 @@ export function raceAbort(promise, signal) {
   });
 }
 
+// Savunmalı JSON onarımı: kod çiti, açıklama, yorum, sonda virgül, tek tırnak
+// ve kapanmamış parantezleri temizler. Kod çalıştırmaz (eval yok).
+function repairJsonText(input) {
+  let text = String(input || '').trim();
+  text = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
+  const first = text.indexOf('{');
+  const last = text.lastIndexOf('}');
+  if (first >= 0 && last > first) text = text.slice(first, last + 1);
+  else if (first >= 0) text = text.slice(first);
+  text = text.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  // Tek tırnaklı anahtar/değerleri çift tırnağa çevir (kaçışları koru).
+  text = text.replace(/'([^'\\]*(?:\\.[^'\\]*)*)'/g, '"$1"');
+  text = text.replace(/,\s*([}\]])/g, '$1');
+  // Kapanmamış parantezleri tamamla.
+  const opens = [/\{/g, /\[/g];
+  const closes = [/\}/g, /\]/g];
+  const stack = [];
+  let inString = false;
+  let escaped = false;
+  for (const ch of text) {
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{' || ch === '[') stack.push(ch);
+    else if (ch === '}' || ch === ']') stack.pop();
+  }
+  if (inString) text += '"';
+  while (stack.length) text += stack.pop() === '{' ? '}' : ']';
+  return text;
+}
+
 export function coerceJson(raw) {
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw;
   if (typeof raw === 'string') {
-    const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-    return JSON.parse(cleaned);
+    try {
+      const parsed = JSON.parse(repairJsonText(raw));
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('nesne değil');
+      }
+      return parsed;
+    } catch {
+      throw new Error('Ajan JSON nesnesi döndürmedi');
+    }
   }
   throw new Error('Ajan JSON nesnesi döndürmedi');
 }

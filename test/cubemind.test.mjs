@@ -350,3 +350,19 @@ test('T-Rex oranları gerçek anatomiye yakın ve uyarısız', async () => {
   assert.ok(legs / total >= 0.18, `arka bacak oranı ${(legs / total * 100).toFixed(1)}%`);
   assert.equal(result.warnings.some((w) => w.startsWith('T-Rex')), false, result.warnings.join(' | '));
 });
+
+// JSON onarımı: kod çiti, yorum, sonda virgül, tek tırnak, yarım kapanmış nesne.
+test('coerceJson bozuk ajan çıktısını onarır', async () => {
+  const { coerceJson } = await import('../server/cubemind/agents.js');
+  const cases = [
+    '```json\n{"a":1,}\n```',
+    'açıklama {"a": 1, "b": [1,2,],} son',
+    "{'a': 2, // yorum\n 'b': 'x'}",
+    '{"a": {"b": 3'
+  ];
+  assert.equal(coerceJson(cases[0]).a, 1);
+  assert.equal(coerceJson(cases[1]).b.length, 2);
+  assert.equal(coerceJson(cases[2]).a, 2);
+  assert.equal(coerceJson(cases[3]).a.b, 3);
+  assert.throws(() => coerceJson('42'));
+});
