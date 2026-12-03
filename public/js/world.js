@@ -2882,11 +2882,12 @@ function makeCompanion(color = 0xffb347, glow = 0xff6a00, modelName = '', label 
     const baseScale = COMPANION_SCALE[modelName] || 0.55;
     const text = String(input || label || '').toLowerCase();
     let modScale = 1;
-    if (/\b(dev|devasa|giant|mega|buyuk|huge|colossal)\b/.test(text)) modScale *= 1.8;
+    if (/\b(dev|devasa|giant|mega|buyuk|huge|colossal)\b/.test(text)) modScale *= 1.5;
     if (/\b(mini|kucuk|small|tiny)\b/.test(text)) modScale *= 0.6;
-    if (Array.isArray(combo) && combo.includes('giant')) modScale *= 1.8;
+    if (Array.isArray(combo) && combo.includes('giant')) modScale *= 1.5;
     if (Array.isArray(combo) && combo.includes('mini')) modScale *= 0.6;
-    const scale = baseScale * modScale;
+    // Dev yoldaş bile ekranı kaplamasın: nihai ölçek üst sınırı.
+    const scale = Math.min(baseScale * modScale, 1.5);
     const body = Array.isArray(parts) && parts.length
       ? buildVoxelModel(parts, { glow, scale, center: true })
       : (known

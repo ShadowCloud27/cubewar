@@ -1215,8 +1215,10 @@ function tick(room, dt) {
         // Hayvanlar ölümde kaybolmaz; sahibiyle birlikte yeni noktada belirir.
         for (const pet of p.pets || []) {
           const a = Math.random() * Math.PI * 2;
-          pet.x = p.pos.x + Math.cos(a) * 2;
-          pet.z = p.pos.z + Math.sin(a) * 2;
+          const orbit = pet.orbit || 5;
+          pet.side = a;
+          pet.x = p.pos.x + Math.cos(a) * orbit;
+          pet.z = p.pos.z + Math.sin(a) * orbit;
           pet.y = 1.3;
         }
         emit(room, { kind: 'respawn', id: p.id, x: sp.x, z: sp.z });
@@ -1224,6 +1226,19 @@ function tick(room, dt) {
       }
       if (p.alive && now - p.lastDamage > 7000 && p.hp < 100) {
         p.hp = Math.min(100, p.hp + 5 * dt);
+      }
+      // Yoldaşlar sahibinin etrafında yavaşça döner; önünü kapatmaz, uzakta kalır.
+      if (p.alive && p.pets?.length) {
+        for (const pet of p.pets) {
+          pet.side = (pet.side || 0) + dt * 0.22;
+          const radius = pet.orbit || 5;
+          const tx = p.pos.x + Math.cos(pet.side) * radius;
+          const tz = p.pos.z + Math.sin(pet.side) * radius;
+          const k = Math.min(1, dt * 2.4);
+          pet.x += (tx - pet.x) * k;
+          pet.z += (tz - pet.z) * k;
+          pet.y = p.pos.y + 1.3;
+        }
       }
 
       // --- Faz 4: yapay zeka yönetmen (gerilim ölçüsü, 21) ---
@@ -1257,7 +1272,11 @@ function tick(room, dt) {
             // Hayvan/yoldaş silah slotuna girmez: ayrı evcil hayvan yuvası (en fazla 4).
             p.pets = p.pets || [];
             const side = Math.random() * Math.PI * 2;
-            p.pets.push({ spec: item, x: p.pos.x + Math.cos(side) * 2, y: p.pos.y + 1.2, z: p.pos.z + Math.sin(side) * 2, side, lastFire: 0 });
+            // Büyük yoldaşlar (trex, ejderha, dev) oyuncunun önünü kapatmasın:
+            // görüş alanının dışında, boyuta göre 4.5–6 m uzakta dönerler.
+            const bulk = Math.min(2.5, ((item.stats?.hp || 0) / 400));
+            const orbit = 4.2 + bulk + Math.random() * 0.8;
+            p.pets.push({ spec: item, x: p.pos.x + Math.cos(side) * orbit, y: p.pos.y + 1.2, z: p.pos.z + Math.sin(side) * orbit, side, orbit, lastFire: 0 });
             emit(room, { kind: 'petJoin', id: p.id, name: p.name, label: item.label });
           } else {
             // Slot sirasi korunur: 1. slot hep ilk silah kalir, dolunca yeni uretim reddedilir
