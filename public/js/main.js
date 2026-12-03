@@ -581,10 +581,21 @@ function openAccountPanel() {
       app.color = b.dataset.color;
     });
   }
-  $('#accSave')?.addEventListener('click', () => {
+  $('#accSave')?.addEventListener('click', async () => {
     const name = ($('#accName')?.value || '').trim() || 'Oyuncu';
+    const password = prompt('Şifre (en az 3 karakter):') || '';
     app.name = name;
-    app.account = { name, color: app.color, createdAt: acc.createdAt || Date.now() };
+    let serverAcc = null;
+    try {
+      let r = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, password, color: app.color }) });
+      let j = await r.json();
+      if (!j.ok && j.reason === 'exists') {
+        r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, password }) });
+        j = await r.json();
+      }
+      if (j.ok) serverAcc = j.account;
+    } catch {}
+    app.account = serverAcc || { name, color: app.color, createdAt: acc.createdAt || Date.now() };
     saveAccount(app.account);
     localStorage.setItem('cw.name', name);
     localStorage.setItem('cw.color', app.color);

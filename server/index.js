@@ -1,4 +1,5 @@
 import http from 'node:http';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -17,6 +18,13 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const PORT = Number(process.env.PORT || 3000);
+const ACCOUNTS_FILE = path.join(ROOT, 'data', 'accounts.json');
+function loadAccounts() {
+  try { return JSON.parse(fs.readFileSync(ACCOUNTS_FILE, 'utf8')); } catch { return {}; }
+}
+function saveAccounts(a) {
+  try { fs.mkdirSync(path.dirname(ACCOUNTS_FILE), { recursive: true }); fs.writeFileSync(ACCOUNTS_FILE, JSON.stringify(a, null, 2)); } catch {}
+}
 
 const TICK_MS = 50;
 const MAX_CUBES = 300;
@@ -92,6 +100,27 @@ app.get('/favicon.ico', (_req, res) => res.status(204).end());
 
 app.get('/healthz', (_req, res) => {
   res.json({ ok: true, rooms: rooms.size, uptime: Math.round(process.uptime()) });
+});
+
+// Basit hesap sistemi (Render'da dosyada saklanır)
+app.post('/api/register', express.json(), (req, res) => {
+  const name = String(req.body?.name || '').trim().slice(0, 24);
+  const password = String(req.body?.password || '');
+  const color = String(req.body?.color || '#35d0ff');
+  if (!name || password.length < 3) return res.status(400).json({ ok: false, reason: 'invalid' });
+  const accounts = loadAccounts();
+  if (accounts[name]) return res.status(409).json({ ok: false, reason: 'exists' });
+  accounts[name] = { name, password, color, createdAt: Date.now(), bestScore: 0 };
+  saveAccounts(accounts);
+  res.json({ ok: true, account: { name, color, createdAt: accounts[name].createdAt, bestScore: 0 } });
+});
+app.post('/api/login', express.json(), (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  const password = String(req.body?.password || '');
+  const accounts = loadAccounts();
+  const acc = accounts[name];
+  if (!acc || acc.password !== password) return res.status(401).json({ ok: false, reason: 'bad' });
+  res.json({ ok: true, account: { name: acc.name, color: acc.color, createdAt: acc.createdAt, bestScore: acc.bestScore || 0 } });
 });
 
 const server = http.createServer(app);
