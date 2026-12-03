@@ -16,8 +16,12 @@ test('lerpAngle 180 derece sınırında kısa yoldan döner', () => {
   assert.ok(Math.abs(Math.abs(v) - Math.PI) < 0.11, `beklenen ±PI, gelen ${v}`);
 });
 
-test('dururken gövde nişan/kamera yönüne bakar', () => {
-  assert.equal(facingYaw({ moveYaw: 0, aimYaw: 3, aim: 0, moving: false }), 3);
+test('dururken gövde son gidilen yöne bakar', () => {
+  assert.equal(facingYaw({ moveYaw: 1.4, aimYaw: 3, aim: 0, moving: false, lastYaw: 1.4 }), 1.4);
+});
+
+test('dururken nişan alınırsa hedefe döner', () => {
+  assert.equal(facingYaw({ moveYaw: 1.4, aimYaw: 3, aim: 1, moving: false, lastYaw: 1.4 }), 3);
 });
 
 test('hareket ederken nişan yoksa hareket yönü korunur', () => {

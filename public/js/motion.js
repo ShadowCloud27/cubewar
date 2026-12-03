@@ -21,13 +21,17 @@ export function lerpAngle(from, to, t) {
 
 /**
  * Gövdenin bakacağı yön.
- * - Dururken: her zaman nişan/kamera yönü (oyuncu kameraya dönük durmaz).
+ * - Dururken: en son gittiği yöne bakar (kamera/ileri yönüne dönmez).
+ *   Yalnızca nişan alırken veya ateş ederken hedefe döner.
  * - Hareket ederken: nişan alma veya ateş arttıkça hareket yönünden nişan
  *   yönüne yumuşakça geçer. Böylece yan koşarken silah gövdeyle birlikte
  *   hedefe döner, "kukla" hissi azalır.
  */
-export function facingYaw({ moveYaw = 0, aimYaw = 0, aim = 0, firing = false, moving = false } = {}) {
-  if (!moving) return aimYaw;
+export function facingYaw({ moveYaw = 0, aimYaw = 0, aim = 0, firing = false, moving = false, lastYaw = null } = {}) {
+  if (!moving) {
+    if (firing || aim > 0.5) return aimYaw;
+    return lastYaw == null ? aimYaw : lastYaw;
+  }
   const weight = clamp(Math.max(aim, firing ? 0.8 : 0), 0, 1);
   const eased = weight * weight * (3 - 2 * weight);
   return moveYaw + angleDelta(moveYaw, aimYaw) * eased;

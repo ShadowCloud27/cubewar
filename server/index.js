@@ -685,7 +685,17 @@ function spawnProjectile(room, owner, origin, dir, spec, opts = {}) {
       : spec.behavior === 'companion' ? 'companion'
       : spec.behavior === 'throwable' ? 'orb'
       : spec.category === 'explosive' || spec.category === 'super' ? 'rocket'
-      : spec.category === 'energy' ? 'bolt' : 'bullet',
+      : spec.category === 'energy' ? 'bolt'
+      : spec.category === 'shotgun' ? 'pellet' : 'bullet',
+    // Her silahın kendine has mermi boyutu/şekli.
+    shape: spec.category === 'shotgun' ? 'pellet'
+      : spec.stats.teleport ? 'warp'
+      : spec.behavior === 'throwable' ? 'orb'
+      : spec.category === 'explosive' || spec.category === 'super' ? 'rocket'
+      : spec.category === 'energy' ? 'bolt'
+      : spec.category === 'sniper' || spec.category === 'rifle' ? 'long'
+      : 'bullet',
+    size: clamp(spec.category === 'shotgun' ? 0.55 : 0.7 + (spec.stats.damage || 10) / 90, 0.55, 1.8),
     color: spec.palette[1],
     ammo: spec.stats.ammoModel || null,
     fromCompanion: !!opts.fromCompanion
@@ -1407,6 +1417,9 @@ function tick(room, dt) {
         id: pr.id,
         pos: [round2(pr.x), round2(pr.y), round2(pr.z)],
         kind: pr.kind,
+        shape: pr.shape || pr.kind,
+        size: pr.size || 1,
+        vel: [round2(pr.vx), round2(pr.vy), round2(pr.vz)],
         color: pr.color,
         ammo: pr.ammo || null
       }))

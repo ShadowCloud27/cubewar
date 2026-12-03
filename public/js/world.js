@@ -2111,14 +2111,17 @@ function assignCubeType(rnd) {
 
     // --- yön: dururken kameraya, koşarken harekete; nişanda gövde hedefe döner ---
     const moving = L.speed > 0.6;
-    const moveYaw = Math.atan2(L.vel.x, L.vel.z);
     const aimYaw = this.camYaw + Math.PI;
+    // Son gidilen yönü hatırla: durunca karakter ileriye değil oraya bakar.
+    if (moving) L.lastMoveYaw = Math.atan2(L.vel.x, L.vel.z);
+    const moveYaw = L.lastMoveYaw == null ? aimYaw : L.lastMoveYaw;
     const targetYaw = facingYaw({
       moveYaw,
       aimYaw,
       aim: this.aim,
       firing: this.fireTimer > 0,
-      moving
+      moving,
+      lastYaw: moveYaw
     });
     const prevYaw = L.yaw;
     L.yaw = lerpAngle(L.yaw, targetYaw, 1 - Math.exp(-dt * (moving ? 14 : 9)));
@@ -2411,8 +2414,10 @@ function assignCubeType(rnd) {
 
     // mermi ışıması
     for (const [, pr] of this.projectiles) {
-      pr.mesh.rotation.x += dt * 8;
-      pr.mesh.rotation.y += dt * 6;
+      // Yönü state'ten gelir; yalnızca ışıma nabzı uygula.
+      pr.mesh.children.forEach((child, i) => {
+        if (child.isLight) child.intensity = 3 + Math.sin(this.clock.elapsedTime * 22 + i) * 1.4;
+      });
     }
 
     // yoldaşlar
@@ -2517,13 +2522,20 @@ function assignCubeType(rnd) {
       projSeen.add(pr.id);
       let entry = this.projectiles.get(pr.id);
       if (!entry) {
-        const mesh = makeProjectile(pr.kind, pr.color, pr.ammo);
+        const mesh = makeProjectile(pr.kind, pr.color, pr.ammo, pr.size, pr.shape);
         mesh.position.set(pr.pos[0], pr.pos[1], pr.pos[2]);
         this.scene.add(mesh);
         entry = { mesh };
         this.projectiles.set(pr.id, entry);
       }
-      entry.mesh.position.lerp(this.tmp.set(pr.pos[0], pr.pos[1], pr.pos[2]), 0.45);
+      entry.mesh.position.lerp(this.tmp.set(pr.pos[0], pr.pos[1], pr.pos[2]), 0.55);
+      // Mermiyi gidiş yönüne çevir (uçuş yönünde uzun görünsün).
+      if (Array.isArray(pr.vel)) {
+        const [vx, vy, vz] = pr.vel;
+        if (Math.abs(vx) + Math.abs(vy) + Math.abs(vz) > 0.01) {
+          entry.mesh.lookAt(pr.pos[0] + vx, pr.pos[1] + vy, pr.pos[2] + vz);
+        }
+      }
     }
     for (const [id, entry] of this.projectiles) {
       if (!projSeen.has(id)) {
@@ -2953,42 +2965,83 @@ function makeCompanion(color = 0xffb347, glow = 0xff6a00, modelName = '', label 
   return { mesh, phase: Math.random() * 6 };
 }
 
-function makeProjectile(kind, color, ammo = null) {
+function makeProjectile(kind, color, ammo = null, size = 1, shape = null) {
+  const s = clamp(Number(size) || 1, 0.45, 2.4);
+  const form = shape || kind || 'bullet';
   // Aslan atan silah: mermi gercekten aslan (voxel model, kucuk olcek)
   if (ammo) {
     const AMMO_MODEL = { lion: 'lion', tiger: 'lion', cat: 'lion', wolf: 'wolf', dog: 'wolf', dragon: 'dragon', trex: 'trex', fish: 'trex', tank: 'tank' };
     const name = AMMO_MODEL[ammo] || 'lion';
     const group = new THREE.Group();
-    group.add(buildVoxelModel(name, { glow: color, scale: 0.3, center: true }));
-    group.add(new THREE.PointLight(color, 4, 5));
+    group.add(buildVoxelModel(name, { glow: color, scale: 0.3 * s, center: true }));
+    group.add(new THREE.PointLight(color, 5, 6));
     return group;
   }
-  let geo;
-  let mat;
-  if (kind === 'rocket') {
-    geo = new THREE.CylinderGeometry(0.1, 0.13, 0.55, 8);
-    geo.rotateX(Math.PI / 2);
-    mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.6, roughness: 0.3 });
-  } else if (kind === 'bolt') {
-    geo = new THREE.SphereGeometry(0.16, 10, 8);
-    mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 });
-  } else if (kind === 'orb') {
-    geo = new THREE.SphereGeometry(0.22, 14, 10);
-    mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2.2, roughness: 0.2 });
-  } else if (kind === 'warp') {
-    geo = new THREE.TorusGeometry(0.26, 0.06, 8, 18);
-    mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2.6, roughness: 0.2, metalness: 0.1 });
-  } else if (kind === 'companion') {
-    geo = new THREE.SphereGeometry(0.19, 10, 8);
-    mat = new THREE.MeshBasicMaterial({ color });
+  const group = new THREE.Group();
+  const glowMat = (opacity = 0.5) => new THREE.MeshBasicMaterial({
+    color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending
+  });
+  if (form === 'rocket') {
+    const body = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.09 * s, 0.13 * s, 0.75 * s, 10),
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.8, roughness: 0.3 })
+    );
+    body.rotation.x = Math.PI / 2;
+    const tip = new THREE.Mesh(
+      new THREE.ConeGeometry(0.13 * s, 0.26 * s, 10),
+      new THREE.MeshStandardMaterial({ color: 0xfff2c4, emissive: color, emissiveIntensity: 2.4 })
+    );
+    tip.rotation.x = Math.PI / 2;
+    tip.position.z = 0.5 * s;
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.28 * s, 12, 10), glowMat(0.35));
+    halo.position.z = -0.3 * s;
+    group.add(body, tip, halo);
+  } else if (form === 'bolt') {
+    const core = new THREE.Mesh(
+      new THREE.SphereGeometry(0.2 * s, 12, 10),
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 3, roughness: 0.2 })
+    );
+    core.scale.z = 2.1;
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.36 * s, 12, 10), glowMat(0.32));
+    halo.scale.z = 2.1;
+    group.add(core, halo);
+  } else if (form === 'orb') {
+    const core = new THREE.Mesh(
+      new THREE.SphereGeometry(0.24 * s, 14, 10),
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2.4, roughness: 0.2 })
+    );
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.42 * s, 12, 10), glowMat(0.3));
+    group.add(core, halo);
+  } else if (form === 'warp') {
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.3 * s, 0.07 * s, 8, 18),
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2.8, roughness: 0.2 })
+    );
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.38 * s, 0.14 * s, 8, 18), glowMat(0.28));
+    group.add(ring, halo);
+  } else if (form === 'companion') {
+    group.add(new THREE.Mesh(new THREE.SphereGeometry(0.2 * s, 10, 8), glowMat(0.9)));
+  } else if (form === 'pellet') {
+    const pellet = new THREE.Mesh(
+      new THREE.BoxGeometry(0.09 * s, 0.09 * s, 0.34 * s),
+      new THREE.MeshBasicMaterial({ color })
+    );
+    group.add(pellet);
   } else {
-    geo = new THREE.BoxGeometry(0.12, 0.12, 0.4);
-    mat = new THREE.MeshBasicMaterial({ color });
+    // kurşun / uzun menzilli tüfek: parlak, uzun iz bırakan mermi
+    const len = (form === 'long' ? 1.8 : 1.15) * s;
+    const core = new THREE.Mesh(
+      new THREE.BoxGeometry(0.15 * s, 0.15 * s, len),
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2.2, roughness: 0.25 })
+    );
+    const halo = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32 * s, 0.32 * s, len * 1.15),
+      glowMat(0.28)
+    );
+    group.add(core, halo);
   }
-  const mesh = new THREE.Mesh(geo, mat);
-  const light = new THREE.PointLight(color, 6, 6);
-  mesh.add(light);
-  return mesh;
+  group.add(new THREE.PointLight(color, ammo ? 5 : 4, 5 * s));
+  return group;
 }
 
 function mulberry32(a) {
