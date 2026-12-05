@@ -3,6 +3,22 @@
 Tüm önemli değişiklikler burada. Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/),
 sürümleme: [SemVer](https://semver.org/lang/tr/).
 
+## [1.9.74] — 2026-12-05
+
+### Düzeltme
+- **Büyük parçalar tek dev blok olarak çizilmiyor:** 1024 küp sınırını aşan gövde,
+  kuyruk gibi parçalar düz bir blok olarak çizildiği için modeller küçük küp yığını
+  + kocaman düz bloklar gibi bozuk görünüyordu. Hücre boyu kademeli büyütülerek her
+  parça en fazla ~900 küpe bölünüyor; dış sınırlar hiç değişmiyor.
+- **Küp araları kapatıldı:** alt küpler %0.5 küçültülmüyor, tam boyutta çiziliyor;
+  materyal her küp için kopyalanmıyor. Model tek parça, sağlam görünüyor ve
+  binlerce materyal yerine renk başına tek materyal kullanılıyor.
+- **T-Rex pençeleri gövdeye bağlandı:** statik modelde önde havada duran pençeler
+  ayağa temas edecek şekilde taşındı.
+- **Service worker güncellemesi:** JS/CSS artık önce ağdan alınıyor (eskiden
+  cache-first idi, tarayıcı eski `models.js`'i önbellekten çalıştırıp düzeltmeyi
+  hiç yüklemiyordu). Yeni SW devralınca sayfa bir kez otomatik yenileniyor.
+
 ## [1.9.73] — 2026-12-03
 
 ### Düzeltme

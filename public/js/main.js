@@ -3136,15 +3136,24 @@ function updateLoot() {
 // ---------------------------------------------------------------- PWA + oyun süresi (v2 / 26-30)
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
+  // Yeni service worker devralınca sayfayı bir kez yenile: eski önbellekteki
+  // JS ile yeni HTML karışmasın (model düzeltmeleri anında yüklensin).
+  let reloadedForSw = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloadedForSw) return;
+    reloadedForSw = true;
+    location.reload();
+  });
   window.addEventListener('load', () => {
     navigator.serviceWorker
-      .register('/sw.js')
+      .register('/sw.js', { updateViaCache: 'none' })
       .then((reg) => {
+        reg.update().catch(() => {});
         reg.addEventListener('updatefound', () => {
           const sw = reg.installing;
           sw?.addEventListener('statechange', () => {
             if (sw.state === 'installed' && navigator.serviceWorker.controller) {
-              toast('Yeni sürüm hazır — sayfayı yenile', 'good');
+              toast('Yeni sürüm hazır — sayfa yenileniyor', 'good');
             }
           });
         });

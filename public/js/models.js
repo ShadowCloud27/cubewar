@@ -29,10 +29,10 @@ const M = {
     [0.1, 0.1, 0.07, 0.27, 1.84, 1.51, C.gold],
     [0.2, 0.08, 0.12, -0.25, 1.94, 1.47, C.greenDark],
     [0.2, 0.08, 0.12, 0.25, 1.94, 1.47, C.greenDark],
-    [0.16, 0.42, 0.16, -0.56, 0.85, 0.65, C.greenDark],
-    [0.16, 0.42, 0.16, 0.56, 0.85, 0.65, C.greenDark],
-    [0.18, 0.12, 0.24, -0.56, 0.6, 0.78, C.green],
-    [0.18, 0.12, 0.24, 0.56, 0.6, 0.78, C.green],
+    [0.16, 0.42, 0.16, -0.56, 0.85, 0.45, C.greenDark],
+    [0.16, 0.42, 0.16, 0.56, 0.85, 0.45, C.greenDark],
+    [0.18, 0.12, 0.24, -0.56, 0.6, 0.5, C.green],
+    [0.18, 0.12, 0.24, 0.56, 0.6, 0.5, C.green],
     [0.38, 0.75, 0.55, -0.46, 0.5, -0.1, C.green],
     [0.38, 0.75, 0.55, 0.46, 0.5, -0.1, C.green],
     [0.28, 0.55, 0.4, -0.46, 0.02, 0.02, C.greenDark],
@@ -51,8 +51,8 @@ const M = {
     [0.11, 0.24, 0.14, 0, 1.5, -0.55, C.greenLight],
     [0.1, 0.2, 0.12, 0, 1.44, -0.9, C.greenLight],
     [0.09, 0.16, 0.1, 0, 1.33, -1.2, C.greenLight],
-    [0.08, 0.12, 0.12, -0.44, -0.42, 0.62, C.bone],
-    [0.08, 0.12, 0.12, 0.44, -0.42, 0.62, C.bone],
+    [0.08, 0.12, 0.12, -0.44, -0.36, 0.42, C.bone],
+    [0.08, 0.12, 0.12, 0.44, -0.36, 0.42, C.bone],
     [0.07, 0.14, 0.07, -0.16, 1.2, 2.03, C.bone],
     [0.07, 0.14, 0.07, 0.16, 1.2, 2.03, C.bone]
   ],
@@ -390,6 +390,61 @@ const SAFE = (v) => (typeof v === 'number' ? v : 0x6d7788);
 // her kenara 4 küp sığar, modeller daha detaylı ve oranlı görünür.
 const VOXEL = 5 / 24;
 
+// Parça kutularının sınırları: [x0,x1,y0,y1,z0,z1]
+function partBox(p) {
+  return [p[3] - p[0] / 2, p[3] + p[0] / 2, p[4] - p[1] / 2, p[4] + p[1] / 2, p[5] - p[2] / 2, p[5] + p[2] / 2];
+}
+
+// İki kutu birbirine değiyor mu (toleranslı)?
+function boxesTouch(a, b, eps = 1e-4) {
+  return a[0] <= b[1] + eps && b[0] <= a[1] + eps
+    && a[2] <= b[3] + eps && b[2] <= a[3] + eps
+    && a[4] <= b[5] + eps && b[4] <= a[5] + eps;
+}
+
+// Havada duran süs parçalarını (diken, boynuz, pençe, el gibi) en yakın gövdeye
+// kaynat: parçayı temas edene kadar uzatır. Böylece hiçbir modelde kopuk/
+// havada duran küp kalmaz.
+export function weldFloatingParts(parts) {
+  const out = parts.map((p) => p.slice(0, 7));
+  for (let pass = 0; pass < 4; pass++) {
+    let changed = false;
+    const boxes = out.map(partBox);
+    for (let i = 0; i < out.length; i++) {
+      let connected = false;
+      for (let j = 0; j < out.length; j++) {
+        if (i !== j && boxesTouch(boxes[i], boxes[j])) { connected = true; break; }
+      }
+      if (connected) continue;
+      // En yakın parçayı bul; temas için gereken en kısa eksen uzamasını seç.
+      let best = -1, bestGap = Infinity, bestAxis = -1;
+      for (let j = 0; j < out.length; j++) {
+        if (j === i) continue;
+        const a = boxes[i], b = boxes[j];
+        for (let axis = 0; axis < 3; axis++) {
+          const o1 = axis === 0 ? 2 : 0;
+          const o2 = axis === 1 ? 4 : axis === 0 ? 4 : 2;
+          // Diğer iki eksende örtüşme yoksa bu eksen boyunca uzatmak bağlamaz.
+          if (a[o1] > b[o1 + 1] || b[o1] > a[o1 + 1]) continue;
+          if (a[o2] > b[o2 + 1] || b[o2] > a[o2 + 1]) continue;
+          const gap = Math.max(0, Math.max(b[axis * 2] - a[axis * 2 + 1], a[axis * 2] - b[axis * 2 + 1]));
+          if (gap < bestGap) { bestGap = gap; best = j; bestAxis = axis; }
+        }
+      }
+      if (best < 0 || !Number.isFinite(bestGap)) continue;
+      const axis = bestAxis;
+      const grow = bestGap + 0.004;
+      const dir = Math.sign(out[best][3 + axis] - out[i][3 + axis]) || 1;
+      out[i][axis] += grow;
+      out[i][3 + axis] += dir * grow / 2;
+      changed = true;
+      boxes[i] = partBox(out[i]);
+    }
+    if (!changed) break;
+  }
+  return out;
+}
+
 export function buildVoxelModel(nameOrParts, { glow = 0x35d0ff, scale = 1, center = false, voxelSize = null } = {}) {
   // Dinamik voxel boyutu: kalite profiline göre çözünürlük ayarlanır.
   let qualityFactor = 1;
@@ -399,7 +454,9 @@ export function buildVoxelModel(nameOrParts, { glow = 0x35d0ff, scale = 1, cente
     else if (s.quality === 'high') qualityFactor = 0.85;
   } catch {}
   const V = voxelSize || (VOXEL * qualityFactor);
-  const parts = Array.isArray(nameOrParts) ? nameOrParts : (M[nameOrParts] || M.gun);
+  const rawParts = Array.isArray(nameOrParts) ? nameOrParts : (M[nameOrParts] || M.gun);
+  // Kopuk/havada duran parçalar gövdeye kaynatılır (hem sunucu hem statik modeller).
+  const parts = weldFloatingParts(rawParts);
   const group = new THREE.Group();
   const mats = new Map();
   const getMat = (color) => {
@@ -418,17 +475,27 @@ export function buildVoxelModel(nameOrParts, { glow = 0x35d0ff, scale = 1, cente
     }
     return mats.get(key);
   };
+  const MAX_CELLS = 900;
   for (const [w, h, d, x, y, z, color] of parts) {
     const mat = getMat(color);
     // Küçük parçalar tek küp kalır; büyük parçalar voxel benzeri alt küplere
     // bölünür. Önemli olan: alt küpler parçanın ORİJİNAL sınırlarını korur.
     // Böylece gövde/bacak/kafa/kuyruk arasında boşluk veya kayma oluşmaz.
-    const nw = Math.max(1, Math.round(w / V));
-    const nh = Math.max(1, Math.round(h / V));
-    const nd = Math.max(1, Math.round(d / V));
-    const total = nw * nh * nd;
-    // Performans için aşırı küp üreten parçaları tek blok olarak çiz.
-    if (total <= 1 || total > 1024) {
+    // Hücre boyu, tek parça çok fazla küp üretiyorsa kademeli büyütülür; böylece
+    // parça asla tek dev blok olarak çizilmez (eski 1024 sınırı gövde/kuyruk gibi
+    // büyük parçaları düz blok yapıp modeli bozuk gösteriyordu).
+    let cell = V;
+    let nw = Math.max(1, Math.round(w / cell));
+    let nh = Math.max(1, Math.round(h / cell));
+    let nd = Math.max(1, Math.round(d / cell));
+    let guard = 0;
+    while (nw * nh * nd > MAX_CELLS && guard++ < 12) {
+      cell *= 1.25;
+      nw = Math.max(1, Math.round(w / cell));
+      nh = Math.max(1, Math.round(h / cell));
+      nd = Math.max(1, Math.round(d / cell));
+    }
+    if (nw * nh * nd <= 1) {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       mesh.position.set(x, y, z);
       mesh.castShadow = true;
@@ -437,22 +504,21 @@ export function buildVoxelModel(nameOrParts, { glow = 0x35d0ff, scale = 1, cente
       continue;
     }
     // Parçayı tam boyutunda nw×nh×nd alt kutuya böl; her kutu kendi
-    // ölçüsünü alır, böylece dış sınırlar hiç değişmez.
+    // ölçüsünü alır, böylece dış sınırlar hiç değişmez. Küpler tam boyutta
+    // olduğu için aralarında boşluk kalmaz; model tek parça görünür.
     const cw = w / nw;
     const ch = h / nh;
     const cd = d / nd;
+    const geo = new THREE.BoxGeometry(cw, ch, cd);
     const x0 = x - w / 2;
     const y0 = y - h / 2;
     const z0 = z - d / 2;
     for (let ix = 0; ix < nw; ix++) {
       for (let iy = 0; iy < nh; iy++) {
         for (let iz = 0; iz < nd; iz++) {
-          // Ambient occlusion: alt katmanlar ve iç kısımlar hafifçe koyulaşır.
-          const shade = 0.72 + 0.28 * (iy / Math.max(1, nh - 1));
-          const m = mat.clone();
-          m.color = mat.color.clone().multiplyScalar(shade);
-          if (m.emissive) m.emissive = mat.emissive.clone().multiplyScalar(shade);
-          const mesh = new THREE.Mesh(new THREE.BoxGeometry(cw * 0.995, ch * 0.995, cd * 0.995), m);
+          // Aynı renk + aynı geometri paylaşılır: binlerce materyal/kopya
+          // yerine tek materyal kullanılır (mobilde parçalanma/performans).
+          const mesh = new THREE.Mesh(geo, mat);
           mesh.position.set(x0 + (ix + 0.5) * cw, y0 + (iy + 0.5) * ch, z0 + (iz + 0.5) * cd);
           mesh.castShadow = true;
           mesh.receiveShadow = true;

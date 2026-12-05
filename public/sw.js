@@ -1,7 +1,7 @@
 // CubeWar service worker (v2 / özellik 26): kabuk önbelleği + çevrimdışı açılış.
 // Oyun sunucusu WebSocket ile çalışır; çevrimdışıyken kabuk açılır ve bağlantı
 // kurulamadığında kullanıcıya "çevrimdışısın" ekranı gösterilir.
-const CACHE = 'cubewar-shell-v4-73';
+const CACHE = 'cubewar-shell-v4-74';
 const SHELL = [
   '/',
   '/index.html',
@@ -61,7 +61,22 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Statik varlıklar: önbellekten ver, arka planda tazele.
+  // Kod dosyaları (JS/CSS/HTML): önce ağ. Eski sürümün önbellekte kalıp yeni
+  // düzeltmelerin hiç yüklenmemesi sorununu bu önler; ağ yoksa önbellek.
+  const isCode = /\/(js|css)\//.test(url.pathname) || /\.(m?js|css|html)$/.test(url.pathname);
+  if (isCode) {
+    event.respondWith(
+      fetch(req, { cache: 'no-store' })
+        .then((res) => {
+          if (res.ok) caches.open(CACHE).then((cache) => cache.put(req, res.clone())).catch(() => {});
+          return res;
+        })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
+
+  // Görsel/ses gibi varlıklar: önbellekten ver, arka planda tazele.
   event.respondWith(
     caches.match(req).then((hit) => {
       if (hit) return hit;
