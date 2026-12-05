@@ -3035,8 +3035,10 @@ function makeCompanion(color = 0xffb347, glow = 0xff6a00, modelName = '', label 
     const box = new THREE.Box3().setFromObject(body);
     const height = Math.max(0.1, box.max.y - box.min.y);
     const grounded = GROUNDED_COMPANIONS.has(modelName);
-    // Merkezlenmiş modelin ayakları y=0'a oturur.
-    if (grounded) body.position.y += height / 2 + 0.02;
+    // Merkezlenmiş modelin en alt noktasını tam y=0'a oturt. height/2 yerine
+    // gerçek bbox kullanmak, voxel bölünmesinden kaynaklanan kaymalarda bile
+    // modelin yere gömülmesini/ havada kalmasını engeller.
+    if (grounded) body.position.y += -box.min.y + 0.02;
     mesh.add(body);
     const ring = new THREE.Mesh(
       new THREE.TorusGeometry(Math.max(0.42, height * 0.3), 0.035, 6, 28),

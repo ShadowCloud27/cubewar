@@ -172,7 +172,8 @@ Yeni iki modül oyun mantığının **saf veri + yan etkisiz fonksiyon** kısmı
   Kazma temposu: istemci 120 ms, sunucu 100 ms (v1.9.70); küp uçuşu hızlı.
   İstemci `groundMined` mesajındaki `left/total` ile alt küpleri tek tek gizler.
   Voxel küp boyutu: yerden toplanan küpün (5/6 m) 1/4'ü (5/24 m); modeller her
-  kenara 4 küp sığacak kadar detaylı (v1.9.71).
+  kenara 4 küp sığacak kadar detaylı (v1.9.71). Parçalar alt küplere bölünürken
+  orijinal sınırlar korunur (v1.9.73).
   Ses: prosedürel Web Audio motoru (sfx) genişletildi; hareket, kazma, savaş,
   dünya ve UI için çok sayıda ses (v1.9.72).
 - İstemci: `npcSay`, `npcTradeResult`, `questUpdate/questDone/questClaimed`,

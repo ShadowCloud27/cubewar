@@ -3,6 +3,16 @@
 Tüm önemli değişiklikler burada. Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/),
 sürümleme: [SemVer](https://semver.org/lang/tr/).
 
+## [1.9.73] — 2026-12-03
+
+### Düzeltme
+- **Voxel modellerde parçalanma giderildi:** parça boyutları voxel ızgarasına
+  yuvarlanırken pozisyonları sabit kaldığı için gövde, bacak, kafa ve kuyruk
+  birbirinden ayrılıyordu. Alt küpler artık parçanın kendi sınırları içinde
+  bölünüyor; modelin dış ölçüleri hiç değişmiyor.
+- **T-Rex ve tüm yerde duran yoldaşlar:** yere oturtma, tahmini yükseklik yerine
+  gerçek model sınır kutusuna göre yapılıyor; ayaklar y=0'ın altına girmiyor.
+
 ## [1.9.72] — 2026-12-03
 
 ### Değişiklik

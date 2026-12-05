@@ -420,13 +420,15 @@ export function buildVoxelModel(nameOrParts, { glow = 0x35d0ff, scale = 1, cente
   };
   for (const [w, h, d, x, y, z, color] of parts) {
     const mat = getMat(color);
-    // Küçük parçalar (detay) tek küp kalır; büyük parçalar voxel ızgarasına bölünür.
+    // Küçük parçalar tek küp kalır; büyük parçalar voxel benzeri alt küplere
+    // bölünür. Önemli olan: alt küpler parçanın ORİJİNAL sınırlarını korur.
+    // Böylece gövde/bacak/kafa/kuyruk arasında boşluk veya kayma oluşmaz.
     const nw = Math.max(1, Math.round(w / V));
     const nh = Math.max(1, Math.round(h / V));
     const nd = Math.max(1, Math.round(d / V));
     const total = nw * nh * nd;
-    // Performans için çok parçalı gövdeleri makul tut: 1024 voxel üstü tek blok.
-    if (total <= 1 || total > 1024 || (w < V * 0.5 && h < V * 0.5 && d < V * 0.5)) {
+    // Performans için aşırı küp üreten parçaları tek blok olarak çiz.
+    if (total <= 1 || total > 1024) {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       mesh.position.set(x, y, z);
       mesh.castShadow = true;
@@ -434,12 +436,14 @@ export function buildVoxelModel(nameOrParts, { glow = 0x35d0ff, scale = 1, cente
       group.add(mesh);
       continue;
     }
-    const sx = nw * V;
-    const sy = nh * V;
-    const sz = nd * V;
-    const ox = x - (sx - w) / 2;
-    const oy = y - (sy - h) / 2;
-    const oz = z - (sz - d) / 2;
+    // Parçayı tam boyutunda nw×nh×nd alt kutuya böl; her kutu kendi
+    // ölçüsünü alır, böylece dış sınırlar hiç değişmez.
+    const cw = w / nw;
+    const ch = h / nh;
+    const cd = d / nd;
+    const x0 = x - w / 2;
+    const y0 = y - h / 2;
+    const z0 = z - d / 2;
     for (let ix = 0; ix < nw; ix++) {
       for (let iy = 0; iy < nh; iy++) {
         for (let iz = 0; iz < nd; iz++) {
@@ -448,8 +452,8 @@ export function buildVoxelModel(nameOrParts, { glow = 0x35d0ff, scale = 1, cente
           const m = mat.clone();
           m.color = mat.color.clone().multiplyScalar(shade);
           if (m.emissive) m.emissive = mat.emissive.clone().multiplyScalar(shade);
-          const mesh = new THREE.Mesh(new THREE.BoxGeometry(V * 0.98, V * 0.98, V * 0.98), m);
-          mesh.position.set(ox + (ix + 0.5) * V, oy + (iy + 0.5) * V, oz + (iz + 0.5) * V);
+          const mesh = new THREE.Mesh(new THREE.BoxGeometry(cw * 0.995, ch * 0.995, cd * 0.995), m);
+          mesh.position.set(x0 + (ix + 0.5) * cw, y0 + (iy + 0.5) * ch, z0 + (iz + 0.5) * cd);
           mesh.castShadow = true;
           mesh.receiveShadow = true;
           group.add(mesh);
